@@ -2,6 +2,7 @@ package com.lutzseverino.streamguard.config;
 
 import com.lutzseverino.streamguard.domain.GuardedAction;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
+import java.net.URI;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -14,6 +15,7 @@ public record StreamGuardSettings(
     Verification verification,
     Onboarding onboarding,
     Web web,
+    OAuth oauth,
     CommandSafety commandSafety,
     Bypass bypass,
     Providers providers) {
@@ -39,6 +41,7 @@ public record StreamGuardSettings(
         Verification.load(reader),
         Onboarding.load(reader),
         Web.load(reader),
+        OAuth.load(reader),
         new CommandSafety(reader.stringList("commands.safe-while-unverified")),
         new Bypass(
             reader.bool("bypass.ops-bypass-by-default", true),
@@ -223,6 +226,50 @@ public record StreamGuardSettings(
           Math.max(8, reader.integer("onboarding.chat-input.max-length", 120)),
           reader.string("onboarding.chat-input.cancel-keyword", "cancel"),
           reader.bool("onboarding.chat-input.verify-after-link", true));
+    }
+  }
+
+  public record OAuth(boolean enabled, String origin, String cookieName, String enrollmentFile) {
+    private static OAuth load(SettingsReader reader) {
+      return new OAuth(
+          reader.bool("oauth.enabled", false),
+          reader.string("oauth.origin", ""),
+          reader.string("oauth.cookie-name", ""),
+          reader.string("oauth.enrollment-file", ""));
+    }
+
+    public OAuth {
+      if (enabled) {
+        if (!validOrigin(origin)) {
+          throw new IllegalArgumentException("Invalid oauth.origin");
+        }
+        if (cookieName == null || !cookieName.matches("__Host-[!#$%&'*+.^_`|~a-zA-Z0-9-]+")) {
+          throw new IllegalArgumentException("Invalid oauth.cookie-name");
+        }
+        if (enrollmentFile == null || enrollmentFile.isBlank()) {
+          throw new IllegalArgumentException("Invalid oauth.enrollment-file");
+        }
+      }
+    }
+
+    private static boolean validOrigin(String origin) {
+      if (origin == null) {
+        return false;
+      }
+      try {
+        URI uri = URI.create(origin);
+        return "https".equalsIgnoreCase(uri.getScheme())
+            && uri.getHost() != null
+            && uri.getRawUserInfo() == null
+            && uri.getRawPath().isEmpty()
+            && uri.getRawQuery() == null
+            && uri.getRawFragment() == null
+            && !origin.endsWith(":")
+            && uri.getPort() != 0
+            && uri.getPort() <= 65535;
+      } catch (IllegalArgumentException invalid) {
+        return false;
+      }
     }
   }
 

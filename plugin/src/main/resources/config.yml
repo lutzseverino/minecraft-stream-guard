@@ -87,6 +87,12 @@ onboarding:
     cancel-keyword: cancel
     verify-after-link: true
 
+oauth:
+  enabled: false
+  origin: ""
+  cookie-name: ""
+  enrollment-file: ""
+
 web:
   live-feed:
     enabled: false
