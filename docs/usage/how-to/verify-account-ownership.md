@@ -8,13 +8,15 @@ account before requiring ownership for everyone.
 
 1. Use AuthMe or run the server in online mode. With AuthMe installed,
    players must complete an AuthMe login even on an online-mode server.
-   Joining alone is insufficient. Offline mode without AuthMe prevents linking.
+   Without AuthMe, an online-mode join authenticates the player. Offline mode
+   without AuthMe leaves everyone unlinked, even players with saved accounts.
 2. [Configure live checks](configure-providers.md) for each provider.
    OAuth proves control once. StreamGuard still needs the ordinary provider
    credentials to check whether the channel is live.
-3. Allow players to log in and run `/stream` before they have a verified
-   account. Check join kicks, command restrictions and inventory restrictions
-   before enabling the gate.
+3. Keep `login`, `register` and `stream` in `commands.safe-while-unverified`.
+   Before login the unlinked movement, chat and command rules apply.
+   StreamGuard evaluates `kick-on-join` at login, so allow enough time
+   after login for players to link an account. AuthMe handles login timeouts.
 
 ## Register the apps
 
@@ -98,7 +100,8 @@ or reloading ends the attempt. Run the command again for a new link.
 StreamGuard requests revocation of the user token after linking and never
 keeps it. A failed revocation logs a warning. A successful link triggers a
 live check. Use `/stream status` to see owned and shared accounts and
-`/stream verify` to check again.
+`/stream verify` to check again. Live checks, feed entries and access through
+verified accounts or bypasses require a current login.
 
 ## Share or revoke access
 
@@ -115,5 +118,5 @@ Removing a share affects only that recipient. Owners can run
 `/stream unlink twitch`. Operators can run
 `/streamguard unlink <player> twitch`. Substitute `youtube` for YouTube.
 Unlinking or replacing an account removes all its shares and live checks.
-Other providers remain linked. A player in session who loses their last
+Other providers remain linked. An authenticated player who loses their last
 fresh live account gets [two minutes of access](../explanation/enforcement-model.md).

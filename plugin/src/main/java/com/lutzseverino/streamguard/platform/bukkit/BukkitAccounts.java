@@ -103,11 +103,12 @@ public final class BukkitAccounts {
     player.spigot().sendMessage(parts);
   }
 
+  void empty(Player player) {
+    send(player, "empty", Map.of("command", "/stream setup"));
+  }
+
   void status(Player player) {
     var accounts = ledger.eligible(player.getUniqueId());
-    if (accounts.isEmpty()) {
-      send(player, "empty", Map.of("command", "/stream setup"));
-    }
     for (var account : accounts) {
       send(
           player,

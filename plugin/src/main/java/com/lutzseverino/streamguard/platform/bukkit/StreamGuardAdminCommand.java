@@ -76,9 +76,9 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       if (lacksPermission(sender, "streamguard.status.others")) {
         return true;
       }
-      OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
+      OfflinePlayer target = sender.getServer().getOfflinePlayer(args[1]);
       PlayerAccessRecord accessRecord =
-          streamService.status(target.getUniqueId(), target.getName());
+          streamService.storedStatus(target.getUniqueId(), target.getName());
       String state =
           accessRecord
               .verificationStatusOptional()

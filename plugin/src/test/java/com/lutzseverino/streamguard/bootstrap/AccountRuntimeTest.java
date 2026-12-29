@@ -8,29 +8,40 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.lutzseverino.streamguard.application.AccessService;
+import com.lutzseverino.streamguard.application.BypassService;
 import com.lutzseverino.streamguard.application.InMemoryRepository;
+import com.lutzseverino.streamguard.application.LiveFeedPlayer;
+import com.lutzseverino.streamguard.application.LiveFeedService;
+import com.lutzseverino.streamguard.application.LiveStreamMetadata;
 import com.lutzseverino.streamguard.application.OAuthLinking;
 import com.lutzseverino.streamguard.application.OAuthProvider;
 import com.lutzseverino.streamguard.application.SessionRegistry;
 import com.lutzseverino.streamguard.application.StreamProviderRegistration;
 import com.lutzseverino.streamguard.application.StreamProviderRegistry;
 import com.lutzseverino.streamguard.application.StreamService;
+import com.lutzseverino.streamguard.application.StreamVerificationTarget;
 import com.lutzseverino.streamguard.application.VerificationResult;
 import com.lutzseverino.streamguard.config.SettingsReader;
 import com.lutzseverino.streamguard.config.StreamGuardSettings.LiveFeed;
+import com.lutzseverino.streamguard.domain.AccessDecision;
 import com.lutzseverino.streamguard.domain.AccountId;
 import com.lutzseverino.streamguard.domain.GateState;
 import com.lutzseverino.streamguard.domain.GuardedAction;
 import com.lutzseverino.streamguard.domain.StreamGuardPolicy;
 import com.lutzseverino.streamguard.i18n.MessageService;
+import com.lutzseverino.streamguard.infrastructure.JsonVerifiedAccountStore;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitAccounts;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitLiveFeedServer;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitOnboardingFlow;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitStreamVerificationRunner;
+import com.lutzseverino.streamguard.platform.bukkit.LinkSessions;
 import com.lutzseverino.streamguard.platform.bukkit.StreamCommand;
 import com.lutzseverino.streamguard.platform.bukkit.StreamGuardAdminCommand;
 import com.lutzseverino.streamguard.platform.bukkit.StreamGuardListener;
 import com.lutzseverino.streamguard.platform.bukkit.TestInventoryView;
+import fr.xephi.authme.api.v3.AuthMeApi;
+import fr.xephi.authme.events.LoginEvent;
+import fr.xephi.authme.events.LogoutEvent;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -42,6 +53,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -57,7 +69,11 @@ import net.md_5.bungee.api.chat.ClickEvent;
 import org.bukkit.Server;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
@@ -87,11 +103,16 @@ class AccountRuntimeTest {
           errors.add(message);
         }
       };
+  private int checks;
   private final StreamProviderRegistry registry =
       new StreamProviderRegistry(
           List.of(
               StreamProviderRegistration.of(
-                  TWITCH, link -> VerificationResult.live(TWITCH, "live"))));
+                  TWITCH,
+                  link -> {
+                    checks++;
+                    return VerificationResult.live(TWITCH, "live");
+                  })));
   private final Player.Spigot bridge =
       new Player.Spigot() {
         @Override
@@ -108,6 +129,7 @@ class AccountRuntimeTest {
               new Class<?>[] {Server.class},
               (p, m, a) ->
                   switch (m.getName()) {
+                    case "getOfflinePlayer" -> player(owner);
                     case "getPlayerExact" -> "owner".equals(a[0]) ? player(owner) : null;
                     case "getOfflinePlayerIfCached" -> "guest".equals(a[0]) ? player(guest) : null;
                     case "getOnlinePlayers" -> List.of(player(owner));
@@ -126,7 +148,11 @@ class AccountRuntimeTest {
             (p, m, a) ->
                 switch (m.getName()) {
                   case "getUniqueId" -> id;
-                  case "isOp" -> false;
+                  case "isOp" -> operator.equals(id);
+                  case "kickPlayer" -> {
+                    kicked.add(id);
+                    yield null;
+                  }
                   case "closeInventory" -> null;
                   case "getName" -> "owner";
                   case "isOnline", "hasPlayedBefore" -> true;
@@ -134,7 +160,9 @@ class AccountRuntimeTest {
                   case "spigot" -> bridge;
                   case "locale" -> Locale.forLanguageTag("ca-ES");
                   case "hasPermission" ->
-                      (id == null || operator.equals(id)) && "streamguard.admin".equals(a[0]);
+                      (id == null || operator.equals(id))
+                          && Set.of("streamguard.admin", "streamguard.status.others")
+                              .contains(a[0]);
                   case "sendMessage" -> {
                     chat.add((String) a[0]);
                     yield null;
@@ -165,8 +193,7 @@ class AccountRuntimeTest {
           };
         }
       };
-  private final OAuthLinking.Sessions logins =
-      id -> loggedIn ? Optional.of("session") : Optional.empty();
+  private OAuthLinking.Sessions logins = id -> loggedIn ? Optional.of("session") : Optional.empty();
   private AccountRuntime runtime;
   private final CountDownLatch revoked = new CountDownLatch(1);
   private final HttpClient browser = HttpClient.newHttpClient();
@@ -185,7 +212,12 @@ class AccountRuntimeTest {
   private MessageService messages;
   private Path directory;
 
-  private record Config(boolean enabled, String origin, String file) implements SettingsReader {
+  private record Config(boolean enabled, String origin, String file, boolean strict)
+      implements SettingsReader {
+    Config(boolean enabled, String origin, String file) {
+      this(enabled, origin, file, false);
+    }
+
     public String string(String path, String fallback) {
       return switch (path) {
         case "oauth.origin" -> origin;
@@ -196,15 +228,22 @@ class AccountRuntimeTest {
     }
 
     public boolean bool(String path, boolean fallback) {
-      return "oauth.enabled".equals(path) ? enabled : fallback;
+      return switch (path) {
+        case "oauth.enabled" -> enabled;
+        case "enforcement.unlinked.kick-on-join", "enforcement.not-live.kick-on-join" -> strict;
+        case "enforcement.unlinked.allow-commands" -> !strict;
+        default -> fallback;
+      };
     }
 
     public int integer(String path, int fallback) {
-      return fallback;
+      return strict && path.endsWith("kick-delay-seconds") ? 7 : fallback;
     }
 
     public List<String> stringList(String path) {
-      return List.of();
+      return "commands.safe-while-unverified".equals(path)
+          ? List.of("login", "register")
+          : List.of();
     }
 
     public Set<String> keys(String path) {
@@ -213,7 +252,7 @@ class AccountRuntimeTest {
   }
 
   private AccountRuntime open(Config config) {
-    return AccountRuntime.open(config, directory, sessions, clock, logger);
+    return AccountRuntime.open(config, directory, logins, clock, logger);
   }
 
   @BeforeEach
@@ -222,7 +261,9 @@ class AccountRuntimeTest {
     String file = Files.writeString(temp.resolve("enrollment"), "{}").toString();
     messages = new MessageService(directory.toFile(), "en_US", "en_US");
     var loaded = open(new Config(true, "https://example.test", file));
-    wire(new AccountRuntime(loaded.settings, loaded.ledger, Map.of(TWITCH, fake, YOUTUBE, fake)));
+    wire(
+        new AccountRuntime(
+            loaded.settings, loaded.ledger, Map.of(TWITCH, fake, YOUTUBE, fake), logins));
   }
 
   private void wire(AccountRuntime active) {
@@ -250,7 +291,6 @@ class AccountRuntimeTest {
         runtime.start(
             http,
             clock,
-            logins,
             BukkitAccounts.notifications(
                 messages,
                 main::add,
@@ -543,5 +583,227 @@ class AccountRuntimeTest {
     said("no pots vincular");
     runPlayer(owner, "setup");
     said("no pots vincular");
+  }
+
+  @Test
+  void logoutHidesStoredLiveStatusFromPlayerButNotOperator() {
+    runtime.ledger.link(owner, account, "channel");
+    streams.verify(owner, "owner");
+    loggedIn = false;
+    sessions.playerJoined(owner);
+    assertEquals(GateState.UNLINKED, access.gateState(owner, "owner", true));
+    runPlayer(owner, "status");
+    said("Encara no tens");
+    runPlayer(owner, "verify");
+    said("Encara no tens");
+    runAdmin(operator, "status", "owner");
+    said(messages.renderLegacyDefault("admin.status", Map.of("player", "owner", "state", "live")));
+    sessions.playerLeft(owner);
+    runAdmin(operator, "status", "owner");
+    said(messages.renderLegacyDefault("admin.status", Map.of("player", "owner", "state", "live")));
+  }
+
+  @Test
+  void logoutDuringMetadataLookupStopsPublication() {
+    runtime.ledger.link(owner, account, "channel");
+    streams.verify(owner, "owner");
+    var feed =
+        new LiveFeedService(
+            runtime.access(players),
+            link -> {
+              loggedIn = false;
+              return Optional.of(new LiveStreamMetadata("channel", null, null, null, null, null));
+            },
+            clock,
+            Duration.ofMinutes(3));
+    assertTrue(feed.snapshot(List.of(new LiveFeedPlayer(owner, "owner"))).streamers().isEmpty());
+    assertFalse(loggedIn);
+  }
+
+  @Test
+  void onlyAuthenticatedPlayersReceiveAndUseRevocationAllowance() throws Exception {
+    sessions.playerJoined(owner);
+    runtime.ledger.link(owner, account, "channel");
+    streams.verify(owner, "owner");
+    loggedIn = false;
+    runtime.ledger.invalidate(account);
+    assertTrue(new JsonVerifiedAccountStore(directory).load().deadlines().isEmpty());
+    loggedIn = true;
+    runtime.ledger.link(owner, account, "channel");
+    streams.verify(owner, "owner");
+    runtime.ledger.invalidate(account);
+    assertEquals(GateState.BYPASSED, access.gateState(owner, "owner", false));
+    loggedIn = false;
+    assertEquals(GateState.UNLINKED, access.gateState(owner, "owner", false));
+    assertFalse(access.decide(owner, "owner", GuardedAction.BLOCK_BREAK, false).allowed());
+  }
+
+  @Test
+  void manualVerificationAndBypassesRequireLoginButJoinGraceDoesNot() {
+    streams.manuallyVerify(owner, "owner", "event");
+    new BypassService(players, clock).grant(guest, "guest", operator, null, "event");
+    loggedIn = false;
+    for (UUID id : List.of(owner, guest)) {
+      sessions.playerJoined(id);
+      assertEquals(GateState.UNLINKED, access.gateState(id, "name", false));
+      assertFalse(access.decide(id, "name", GuardedAction.BLOCK_BREAK, false).allowed());
+    }
+    var grace =
+        new AccessService(
+            runtime.access(players),
+            sessions,
+            new StreamGuardPolicy(EnumSet.of(GuardedAction.BLOCK_BREAK), Duration.ofMinutes(2)),
+            clock);
+    assertEquals(
+        AccessDecision.Reason.GRACE_PERIOD,
+        grace.decide(owner, "owner", GuardedAction.BLOCK_BREAK, true).reason());
+    loggedIn = true;
+    assertEquals(GateState.VERIFIED, access.gateState(owner, "owner", false));
+    assertEquals(GateState.BYPASSED, access.gateState(guest, "guest", false));
+    loggedIn = false;
+    runtime.stop();
+    wire(open(new Config(false, "", "")));
+    assertEquals(GateState.VERIFIED, access.gateState(owner, "owner", false));
+    assertEquals(GateState.BYPASSED, access.gateState(guest, "guest", false));
+    assertTrue(access.decide(operator, "operator", GuardedAction.BLOCK_BREAK, true).allowed());
+  }
+
+  private final List<UUID> kicked = new ArrayList<>();
+  private final List<Runnable> kicks = new ArrayList<>();
+  private final LinkSessions auth = new LinkSessions();
+  private final Map<Class<? extends Event>, EventExecutor> events = new HashMap<>();
+
+  private StreamGuardListener join(Player player, boolean ownership) {
+    runtime.stop();
+    logins = auth;
+    wire(
+        open(
+            new Config(
+                ownership,
+                "https://example.test",
+                runtime.settings.oauth().enrollmentFile(),
+                true)));
+    var guard =
+        new StreamGuardListener(
+            access,
+            sessions,
+            messages,
+            runtime.settings,
+            (task, ticks) -> {
+              assertEquals(140L, ticks);
+              kicks.add(task);
+            });
+    auth.register(
+        getClass().getClassLoader(),
+        false,
+        events::put,
+        guard::onLogin,
+        runtime::invalidate,
+        errors::add);
+    AuthMeApi.getInstance().authenticated = player;
+    var join = new PlayerJoinEvent(player, (String) null);
+    auth.onJoin(join);
+    guard.onJoin(join);
+    return guard;
+  }
+
+  private void fire(Event event) throws Exception {
+    events.get(event.getClass()).execute(auth, event);
+  }
+
+  @Test
+  void joinedIdentityOnlyCountsBetweenAuthMeLoginAndLogout() throws Exception {
+    runtime.ledger.link(owner, account, "channel");
+    streams.verify(owner, "owner");
+    var player = player(owner);
+    join(player, true);
+    assertTrue(kicks.isEmpty());
+    var feed =
+        new LiveFeedService(
+            runtime.access(players),
+            link -> Optional.of(new LiveStreamMetadata("channel", null, null, null, null, null)),
+            clock,
+            Duration.ofMinutes(3));
+    var audience = List.of(new LiveFeedPlayer(owner, "owner"));
+    var targets = List.of(new StreamVerificationTarget(owner, "owner"));
+    var afterGrace =
+        new AccessService(
+            runtime.access(players),
+            sessions,
+            new StreamGuardPolicy(EnumSet.of(GuardedAction.BLOCK_BREAK), Duration.ofMinutes(2)),
+            Clock.offset(clock, Duration.ofSeconds(150)));
+    for (boolean active : List.of(false, true, false)) {
+      if (active) {
+        fire(new LoginEvent(player));
+      }
+      int before = checks;
+      assertEquals(active, streams.verifyAll(targets).get(owner).live());
+      assertEquals(active, streams.verify(owner, "owner").live());
+      assertEquals(before + (active ? 2 : 0), checks);
+      assertEquals(active ? 1 : 0, feed.snapshot(audience).streamers().size());
+      assertEquals(
+          active ? GateState.VERIFIED : GateState.UNLINKED,
+          afterGrace.gateState(owner, "owner", false));
+      assertEquals(
+          active ? AccessDecision.Reason.VERIFIED : AccessDecision.Reason.DENIED,
+          afterGrace.decide(owner, "owner", GuardedAction.BLOCK_BREAK, false).reason());
+      assertEquals(
+          active, afterGrace.decide(owner, "owner", GuardedAction.BLOCK_BREAK, true).allowed());
+      assertTrue(kicks.isEmpty());
+      if (active) {
+        fire(new LogoutEvent(player));
+      }
+    }
+  }
+
+  @Test
+  void kickWaitsForLoginAndCannotCrossLogouts() throws Exception {
+    var player = player(guest);
+    var guard = join(player, true);
+    assertTrue(kicks.isEmpty());
+    var blocked = new PlayerCommandPreprocessEvent(player, "/home", Set.of());
+    guard.onCommand(blocked);
+    assertTrue(blocked.isCancelled());
+    for (String command : List.of("/login example", "/register example")) {
+      var safe = new PlayerCommandPreprocessEvent(player, command, Set.of());
+      guard.onCommand(safe);
+      assertFalse(safe.isCancelled());
+    }
+    fire(new LoginEvent(player));
+    assertEquals(1, kicks.size());
+    fire(new LogoutEvent(player));
+    kicks.remove(0).run();
+    assertTrue(kicked.isEmpty());
+    fire(new LoginEvent(player));
+    fire(new LogoutEvent(player));
+    fire(new LoginEvent(player));
+    kicks.remove(0).run();
+    assertTrue(kicked.isEmpty());
+    kicks.remove(0).run();
+    assertEquals(List.of(guest), kicked);
+  }
+
+  @Test
+  void operatorBypassWaitsForAuthentication() throws Exception {
+    var player = player(operator);
+    var guard = join(player, true);
+    var blocked = new PlayerCommandPreprocessEvent(player, "/home", Set.of());
+    guard.onCommand(blocked);
+    assertTrue(blocked.isCancelled());
+    fire(new LoginEvent(player));
+    assertTrue(kicks.isEmpty());
+    assertEquals(GateState.BYPASSED, access.gateState(operator, "operator", true));
+  }
+
+  @Test
+  void nominationModeStillSchedulesAtJoinOnly() throws Exception {
+    var player = player(guest);
+    join(player, false);
+    assertEquals(1, kicks.size());
+    fire(new LoginEvent(player));
+    assertEquals(1, kicks.size());
+    fire(new LogoutEvent(player));
+    kicks.remove(0).run();
+    assertEquals(List.of(guest), kicked);
   }
 }

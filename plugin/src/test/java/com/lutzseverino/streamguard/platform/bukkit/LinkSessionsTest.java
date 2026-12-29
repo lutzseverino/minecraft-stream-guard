@@ -28,7 +28,7 @@ class LinkSessionsTest {
   private final ArrayList<UUID> invalidated = new ArrayList<>();
 
   private void wire(ClassLoader auth, boolean online) {
-    sessions.register(auth, online, events::put, invalidated::add, errors::add);
+    sessions.register(auth, online, events::put, (p, current) -> {}, invalidated::add, errors::add);
   }
 
   private void fire(Event event) throws Exception {

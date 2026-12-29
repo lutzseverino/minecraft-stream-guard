@@ -106,7 +106,7 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
               .status(player.getUniqueId(), player.getName())
               .streamLinkOptional()
               .isEmpty()) {
-        accounts.status(player);
+        accounts.empty(player);
         return true;
       }
       verificationRunner.verify(player);
@@ -142,15 +142,16 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
   }
 
   private void sendStatus(Player player, PlayerAccessRecord accessRecord) {
-    if (accounts != null) {
-      accounts.status(player);
-    }
     if (accessRecord.streamLinkOptional().isEmpty()) {
       if (accounts != null) {
-        return;
+        accounts.empty(player);
+      } else {
+        player.sendMessage(messages.renderLegacyDefault("stream.unlinked", Map.of()));
       }
-      player.sendMessage(messages.renderLegacyDefault("stream.unlinked", Map.of()));
       return;
+    }
+    if (accounts != null) {
+      accounts.status(player);
     }
     accessRecord
         .verificationStatusOptional()

@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.bukkit.entity.Player;
@@ -22,6 +23,7 @@ public final class LinkSessions implements Listener, OAuthLinking.Sessions {
 
   private final ConcurrentHashMap<UUID, Login> logins = new ConcurrentHashMap<>();
   private volatile Predicate<Player> authenticated = player -> false;
+  private volatile BiConsumer<Player, BooleanSupplier> onLogin;
   private volatile Consumer<UUID> invalidate;
   private ClassLoader source;
   private boolean onlineJoin;
@@ -30,8 +32,10 @@ public final class LinkSessions implements Listener, OAuthLinking.Sessions {
       ClassLoader authMe,
       boolean online,
       BiConsumer<Class<? extends Event>, EventExecutor> register,
+      BiConsumer<Player, BooleanSupplier> onLogin,
       Consumer<UUID> invalidate,
       Consumer<String> error) {
+    this.onLogin = onLogin;
     this.invalidate = invalidate;
     onlineJoin = authMe == null && online;
     if (source != authMe || (authMe == null && !online)) {
@@ -106,7 +110,10 @@ public final class LinkSessions implements Listener, OAuthLinking.Sessions {
   }
 
   private void login(Player player) {
-    logins.put(player.getUniqueId(), new Login(player, UUID.randomUUID().toString()));
+    UUID id = player.getUniqueId();
+    String identity = UUID.randomUUID().toString();
+    logins.put(id, new Login(player, identity));
+    onLogin.accept(player, () -> current(id).filter(identity::equals).isPresent());
   }
 
   @EventHandler(priority = EventPriority.MONITOR)

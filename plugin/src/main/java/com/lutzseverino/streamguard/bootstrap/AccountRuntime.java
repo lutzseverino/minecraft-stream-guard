@@ -4,7 +4,6 @@ import com.lutzseverino.streamguard.application.EffectiveAccess;
 import com.lutzseverino.streamguard.application.OAuthLinking;
 import com.lutzseverino.streamguard.application.OAuthProvider;
 import com.lutzseverino.streamguard.application.PlayerAccessRepository;
-import com.lutzseverino.streamguard.application.SessionRegistry;
 import com.lutzseverino.streamguard.application.StreamProviderRegistry;
 import com.lutzseverino.streamguard.application.VerifiedAccountLedger;
 import com.lutzseverino.streamguard.config.SettingsReader;
@@ -29,20 +28,27 @@ final class AccountRuntime {
   final StreamGuardSettings settings;
   final VerifiedAccountLedger ledger;
   private final Map<StreamProviderId, OAuthProvider> providers;
+  private final OAuthLinking.Sessions sessions;
   private BukkitLiveFeedServer server;
   private volatile OAuthLinking linking;
 
   AccountRuntime(
       StreamGuardSettings settings,
       VerifiedAccountLedger ledger,
-      Map<StreamProviderId, OAuthProvider> providers) {
+      Map<StreamProviderId, OAuthProvider> providers,
+      OAuthLinking.Sessions sessions) {
     this.settings = settings;
     this.ledger = ledger;
     this.providers = providers;
+    this.sessions = sessions;
   }
 
   static AccountRuntime open(
-      SettingsReader reader, Path directory, SessionRegistry sessions, Clock clock, Logger logger) {
+      SettingsReader reader,
+      Path directory,
+      OAuthLinking.Sessions sessions,
+      Clock clock,
+      Logger logger) {
     boolean ownership = reader.bool("oauth.enabled", false);
     OAuth oauth;
     Map<StreamProviderId, OAuthProvider> providers;
@@ -60,11 +66,11 @@ final class AccountRuntime {
         ownership
             ? new VerifiedAccountLedger(
                 new JsonVerifiedAccountStore(directory),
-                sessions,
+                id -> sessions.current(id).isPresent(),
                 clock,
                 settings.verification().maximumStatusAge())
             : null;
-    return new AccountRuntime(settings, ledger, providers);
+    return new AccountRuntime(settings, ledger, providers, sessions);
   }
 
   EffectiveAccess access(PlayerAccessRepository repository) {
@@ -74,7 +80,6 @@ final class AccountRuntime {
   BukkitAccounts start(
       BukkitLiveFeedServer server,
       Clock clock,
-      OAuthLinking.Sessions sessions,
       OAuthLinking.Listener listener,
       MessageService messages,
       StreamProviderRegistry registry) {

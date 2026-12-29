@@ -8,6 +8,8 @@ import com.lutzseverino.streamguard.domain.GateState;
 import com.lutzseverino.streamguard.domain.GuardedAction;
 import com.lutzseverino.streamguard.i18n.MessageService;
 import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import org.bukkit.Material;
 import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Entity;
@@ -35,7 +37,6 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.projectiles.ProjectileSource;
 
 @SuppressWarnings("deprecation")
@@ -45,26 +46,34 @@ public final class StreamGuardListener implements Listener {
   private final SessionRegistry sessionRegistry;
   private final MessageService messages;
   private final StreamGuardSettings settings;
-  private final JavaPlugin plugin;
+  private final BiConsumer<Runnable, Long> schedule;
 
   public StreamGuardListener(
       AccessService accessService,
       SessionRegistry sessionRegistry,
       MessageService messages,
       StreamGuardSettings settings,
-      JavaPlugin plugin) {
+      BiConsumer<Runnable, Long> schedule) {
     this.accessService = accessService;
     this.sessionRegistry = sessionRegistry;
     this.messages = messages;
     this.settings = settings;
-    this.plugin = plugin;
+    this.schedule = schedule;
   }
 
   @EventHandler(priority = EventPriority.MONITOR)
   public void onJoin(PlayerJoinEvent event) {
     Player player = event.getPlayer();
     sessionRegistry.playerJoined(player.getUniqueId());
-    maybeScheduleKick(player);
+    if (!accessService.ownershipMode()) {
+      maybeScheduleKick(player, () -> true);
+    }
+  }
+
+  public void onLogin(Player player, BooleanSupplier sameLogin) {
+    if (accessService.ownershipMode() && sameLogin.getAsBoolean()) {
+      maybeScheduleKick(player, sameLogin);
+    }
   }
 
   @EventHandler(priority = EventPriority.MONITOR)
@@ -244,29 +253,24 @@ public final class StreamGuardListener implements Listener {
     };
   }
 
-  private void maybeScheduleKick(Player player) {
+  private void maybeScheduleKick(Player player, BooleanSupplier sameLogin) {
     GateState state = gateState(player);
     StreamGuardSettings.StateRules rules = stateRules(state);
     if (!rules.kickOnJoin()) {
       return;
     }
     long ticks = Math.max(1L, rules.kickDelaySeconds() * 20L);
-    plugin
-        .getServer()
-        .getScheduler()
-        .runTaskLater(
-            plugin,
-            () -> {
-              if (!player.isOnline()) {
-                return;
-              }
-              GateState current = gateState(player);
-              if (stateRules(current).kickOnJoin()) {
-                player.kickPlayer(
-                    messages.renderLegacyDefault(messageKey(current, "kick"), Map.of()));
-              }
-            },
-            ticks);
+    schedule.accept(
+        () -> {
+          if (!player.isOnline()) {
+            return;
+          }
+          GateState current = gateState(player);
+          if (stateRules(current).kickOnJoin() && sameLogin.getAsBoolean()) {
+            player.kickPlayer(messages.renderLegacyDefault(messageKey(current, "kick"), Map.of()));
+          }
+        },
+        ticks);
   }
 
   private boolean safeCommand(String rawMessage) {

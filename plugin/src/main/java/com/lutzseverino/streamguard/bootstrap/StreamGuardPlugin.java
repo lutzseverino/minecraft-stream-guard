@@ -100,7 +100,7 @@ public final class StreamGuardPlugin extends JavaPlugin {
         AccountRuntime.open(
             new BukkitSettingsReader(getConfig()),
             getDataFolder().toPath(),
-            sessionRegistry,
+            logins,
             clock,
             getLogger());
     var settings = runtime.settings;
@@ -136,8 +136,15 @@ public final class StreamGuardPlugin extends JavaPlugin {
             access, liveFeedMetadataProvider, clock, settings.verification().maximumStatusAge());
     BukkitStreamVerificationRunner verificationRunner =
         new BukkitStreamVerificationRunner(this, streamService, messages);
+    var guard =
+        new StreamGuardListener(
+            accessService,
+            sessionRegistry,
+            messages,
+            settings,
+            (task, ticks) -> getServer().getScheduler().runTaskLater(this, task, ticks));
     BukkitAccounts accounts =
-        wireAccounts(messages, providerRegistry, verificationRunner, liveFeedService);
+        wireAccounts(messages, providerRegistry, verificationRunner, liveFeedService, guard);
     onboardingFlow =
         new BukkitOnboardingFlow(
             this,
@@ -148,11 +155,7 @@ public final class StreamGuardPlugin extends JavaPlugin {
             settings.onboarding(),
             accounts);
 
-    getServer()
-        .getPluginManager()
-        .registerEvents(
-            new StreamGuardListener(accessService, sessionRegistry, messages, settings, this),
-            this);
+    getServer().getPluginManager().registerEvents(guard, this);
     getServer().getPluginManager().registerEvents(onboardingFlow, this);
     StreamCommand streamCommand =
         new StreamCommand(
@@ -180,7 +183,8 @@ public final class StreamGuardPlugin extends JavaPlugin {
       MessageService messages,
       StreamProviderRegistry registry,
       BukkitStreamVerificationRunner runner,
-      LiveFeedService feed) {
+      LiveFeedService feed,
+      StreamGuardListener guard) {
     var manager = getServer().getPluginManager();
     var auth = manager.getPlugin("AuthMe");
     var active = runtime;
@@ -190,6 +194,7 @@ public final class StreamGuardPlugin extends JavaPlugin {
         online,
         (type, executor) ->
             manager.registerEvent(type, logins, EventPriority.MONITOR, executor, this, true),
+        guard::onLogin,
         active::invalidate,
         message -> {
           if (active.settings.oauth().enabled() && (auth != null || !warnedOffline)) {
@@ -201,7 +206,6 @@ public final class StreamGuardPlugin extends JavaPlugin {
     return active.start(
         new BukkitLiveFeedServer(this, feed, active.settings.web().liveFeed()),
         clock,
-        logins,
         BukkitAccounts.notifications(
             messages,
             task -> getServer().getScheduler().runTask(this, task),
