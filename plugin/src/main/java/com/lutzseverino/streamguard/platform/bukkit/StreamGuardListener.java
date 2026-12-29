@@ -23,6 +23,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
@@ -131,6 +132,9 @@ public final class StreamGuardListener implements Listener {
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
   public void onInventoryOpen(InventoryOpenEvent event) {
+    if (isProviderPicker(event)) {
+      return;
+    }
     if (event.getPlayer() instanceof Player player) {
       GuardedAction action =
           event.getInventory().getType().name().contains("MERCHANT")
@@ -142,9 +146,16 @@ public final class StreamGuardListener implements Listener {
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
   public void onInventoryClick(InventoryClickEvent event) {
+    if (isProviderPicker(event)) {
+      return;
+    }
     if (event.getWhoClicked() instanceof Player player) {
       cancelIfDenied(player, GuardedAction.INVENTORY_CLICK, () -> event.setCancelled(true));
     }
+  }
+
+  private static boolean isProviderPicker(InventoryEvent event) {
+    return event.getInventory().getHolder() instanceof BukkitOnboardingFlow.ProviderPickerHolder;
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

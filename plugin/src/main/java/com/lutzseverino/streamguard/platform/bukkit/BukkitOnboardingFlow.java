@@ -317,7 +317,7 @@ public final class BukkitOnboardingFlow implements Listener {
 
   private record ProviderChoice(StreamProviderId providerId, String inputHint) {}
 
-  private static final class ProviderPickerHolder implements InventoryHolder {
+  static final class ProviderPickerHolder implements InventoryHolder {
 
     private final Map<Integer, ProviderChoice> providersBySlot = new HashMap<>();
     private Inventory inventory;
@@ -335,7 +335,7 @@ public final class BukkitOnboardingFlow implements Listener {
       return cancelSlot;
     }
 
-    private void addProvider(int slot, StreamProviderId providerId, String inputHint) {
+    void addProvider(int slot, StreamProviderId providerId, String inputHint) {
       providersBySlot.put(slot, new ProviderChoice(providerId, inputHint));
     }
 

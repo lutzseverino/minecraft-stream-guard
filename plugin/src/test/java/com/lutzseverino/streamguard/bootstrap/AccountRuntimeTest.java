@@ -20,6 +20,7 @@ import com.lutzseverino.streamguard.config.SettingsReader;
 import com.lutzseverino.streamguard.config.StreamGuardSettings.LiveFeed;
 import com.lutzseverino.streamguard.domain.AccountId;
 import com.lutzseverino.streamguard.domain.GateState;
+import com.lutzseverino.streamguard.domain.GuardedAction;
 import com.lutzseverino.streamguard.domain.StreamGuardPolicy;
 import com.lutzseverino.streamguard.i18n.MessageService;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitAccounts;
@@ -28,6 +29,8 @@ import com.lutzseverino.streamguard.platform.bukkit.BukkitOnboardingFlow;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitStreamVerificationRunner;
 import com.lutzseverino.streamguard.platform.bukkit.StreamCommand;
 import com.lutzseverino.streamguard.platform.bukkit.StreamGuardAdminCommand;
+import com.lutzseverino.streamguard.platform.bukkit.StreamGuardListener;
+import com.lutzseverino.streamguard.platform.bukkit.TestInventoryView;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -38,6 +41,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,12 +57,15 @@ import net.md_5.bungee.api.chat.ClickEvent;
 import org.bukkit.Server;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @SuppressWarnings("deprecation")
 class AccountRuntimeTest {
@@ -119,6 +126,8 @@ class AccountRuntimeTest {
             (p, m, a) ->
                 switch (m.getName()) {
                   case "getUniqueId" -> id;
+                  case "isOp" -> false;
+                  case "closeInventory" -> null;
                   case "getName" -> "owner";
                   case "isOnline", "hasPlayedBefore" -> true;
                   case "getServer" -> server;
@@ -296,6 +305,49 @@ class AccountRuntimeTest {
 
   private String finish() throws Exception {
     return browser.send(callback(), HttpResponse.BodyHandlers.ofString()).body();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void gatedPlayerCanUseOnlyTheProviderPickerAfterGrace(boolean ownership) {
+    if (!ownership) {
+      runtime.stop();
+      wire(open(new Config(false, "", "")));
+    }
+    Player player = player(owner);
+    sessions.playerJoined(owner);
+    var policy =
+        new StreamGuardPolicy(
+            EnumSet.of(GuardedAction.CONTAINER_OPEN, GuardedAction.INVENTORY_CLICK),
+            Duration.ofMinutes(2));
+    var afterGrace =
+        new AccessService(
+            runtime.access(players), sessions, policy, Clock.offset(clock, Duration.ofMinutes(3)));
+    var listener = new StreamGuardListener(afterGrace, sessions, messages, runtime.settings, null);
+
+    var picker = TestInventoryView.picker(player, 11);
+    var openPicker = new InventoryOpenEvent(picker);
+    listener.onInventoryOpen(openPicker);
+    assertFalse(openPicker.isCancelled());
+    var choice = picker.click(11);
+    listener.onInventoryClick(choice);
+    assertFalse(choice.isCancelled());
+    if (ownership) {
+      onboarding.onInventoryClick(choice);
+      assertTrue(choice.isCancelled());
+      assertTrue(url.startsWith("https://example.test/oauth/twitch/start?attempt="));
+    }
+
+    var chest = TestInventoryView.chest(player);
+    var openChest = new InventoryOpenEvent(chest);
+    listener.onInventoryOpen(openChest);
+    assertTrue(openChest.isCancelled());
+    var chestClick = chest.click(11);
+    listener.onInventoryClick(chestClick);
+    assertTrue(chestClick.isCancelled());
+    var personalClick = TestInventoryView.personal(player).click(11);
+    listener.onInventoryClick(personalClick);
+    assertTrue(personalClick.isCancelled());
   }
 
   @Test
