@@ -1,6 +1,9 @@
 package com.lutzseverino.streamguard.domain;
 
-public record StreamLink(StreamProviderId providerId, String channel) {
+public record StreamLink(StreamProviderId providerId, String channel, boolean byId) {
+  public StreamLink(StreamProviderId providerId, String channel) {
+    this(providerId, channel, false);
+  }
 
   public StreamLink {
     if (providerId == null) {

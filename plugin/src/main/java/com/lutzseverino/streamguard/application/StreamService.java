@@ -1,5 +1,6 @@
 package com.lutzseverino.streamguard.application;
 
+import com.lutzseverino.streamguard.application.VerifiedAccountLedger.Eligibility;
 import com.lutzseverino.streamguard.domain.PlayerAccessRecord;
 import com.lutzseverino.streamguard.domain.StreamLink;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
@@ -8,12 +9,15 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 public final class StreamService {
 
+  private final EffectiveAccess access;
   private final PlayerAccessRepository repository;
   private final StreamVerificationProvider verificationProvider;
   private final StreamLinkNormalizer linkNormalizer;
@@ -24,7 +28,16 @@ public final class StreamService {
       StreamVerificationProvider verificationProvider,
       StreamLinkNormalizer linkNormalizer,
       Clock clock) {
-    this.repository = repository;
+    this(new EffectiveAccess(repository, false, null), verificationProvider, linkNormalizer, clock);
+  }
+
+  public StreamService(
+      EffectiveAccess access,
+      StreamVerificationProvider verificationProvider,
+      StreamLinkNormalizer linkNormalizer,
+      Clock clock) {
+    this.access = access;
+    this.repository = access.repository();
     this.verificationProvider = verificationProvider;
     this.linkNormalizer = linkNormalizer;
     this.clock = clock;
@@ -32,6 +45,9 @@ public final class StreamService {
 
   public PlayerAccessRecord link(
       UUID playerId, String playerName, StreamProviderId providerId, String channel) {
+    if (access.ownershipMode()) {
+      throw new IllegalStateException("Verified account required.");
+    }
     PlayerAccessRecord accessRecord =
         repository
             .getOrCreate(playerId, playerName)
@@ -44,6 +60,10 @@ public final class StreamService {
   }
 
   public VerificationStatus verify(UUID playerId, String playerName) {
+    if (access.ownershipMode()) {
+      return verifyAccounts(List.of(new StreamVerificationTarget(playerId, playerName)))
+          .get(playerId);
+    }
     PlayerAccessRecord accessRecord = repository.getOrCreate(playerId, playerName);
     Optional<StreamLink> link = accessRecord.streamLinkOptional();
     if (link.isEmpty()) {
@@ -60,7 +80,7 @@ public final class StreamService {
           .verificationStatusOptional()
           .orElseGet(() -> VerificationStatus.unverified(clock.instant(), result.detail()));
     }
-    VerificationStatus status = statusFromResult(result);
+    VerificationStatus status = result.statusAt(clock.instant());
     if (repository.saveIfUnchanged(
         new PlayerAccessUpdate(accessRecord, accessRecord.withVerificationStatus(status)))) {
       return status;
@@ -73,6 +93,9 @@ public final class StreamService {
   }
 
   public Map<UUID, VerificationStatus> verifyAll(Collection<StreamVerificationTarget> targets) {
+    if (access.ownershipMode()) {
+      return verifyAccounts(targets);
+    }
     Map<UUID, PlayerAccessRecord> expectedRecords = new LinkedHashMap<>();
     Map<StreamLink, StreamLink> links = new LinkedHashMap<>();
     for (StreamVerificationTarget target : targets) {
@@ -102,7 +125,7 @@ public final class StreamService {
         shouldPersist = result.available();
         status =
             shouldPersist
-                ? statusFromResult(result)
+                ? result.statusAt(clock.instant())
                 : expected
                     .verificationStatusOptional()
                     .orElseGet(
@@ -117,6 +140,37 @@ public final class StreamService {
     return Map.copyOf(statuses);
   }
 
+  private Map<UUID, VerificationStatus> verifyAccounts(
+      Collection<StreamVerificationTarget> targets) {
+    var ledger = access.ledger();
+    Map<UUID, Eligibility> expected = new LinkedHashMap<>();
+    var links = new LinkedHashSet<StreamLink>();
+    for (var target : targets) {
+      var eligibility = ledger.eligibility(target.playerId());
+      expected.put(target.playerId(), eligibility);
+      eligibility.links().keySet().forEach(id -> links.add(id.streamLink()));
+    }
+    if (!links.isEmpty()) {
+      ledger.recordChecks(expected, verificationProvider.verifyAll(links));
+    }
+    Map<UUID, VerificationStatus> statuses = new LinkedHashMap<>();
+    for (var target : targets) {
+      var record = status(target.playerId(), target.playerName());
+      statuses.put(
+          target.playerId(),
+          record
+              .verificationStatusOptional()
+              .orElseGet(
+                  () ->
+                      VerificationStatus.unverified(
+                          clock.instant(),
+                          record.streamLink() == null
+                              ? "No stream link configured."
+                              : "No verification result available.")));
+    }
+    return Map.copyOf(statuses);
+  }
+
   public void manuallyVerify(UUID playerId, String playerName, String detail) {
     VerificationStatus status =
         VerificationStatus.live(StreamProviderId.MANUAL, clock.instant(), detail);
@@ -124,17 +178,14 @@ public final class StreamService {
   }
 
   public void unverify(UUID playerId, String playerName, String detail) {
+    if (access.ownershipMode()) {
+      access.ledger().clearChecks(playerId);
+    }
     VerificationStatus status = VerificationStatus.unverified(clock.instant(), detail);
     repository.save(repository.getOrCreate(playerId, playerName).withVerificationStatus(status));
   }
 
   public PlayerAccessRecord status(UUID playerId, String playerName) {
-    return repository.getOrCreate(playerId, playerName);
-  }
-
-  private VerificationStatus statusFromResult(VerificationResult result) {
-    return result.live()
-        ? VerificationStatus.live(result.providerId(), clock.instant(), result.detail())
-        : VerificationStatus.unverified(clock.instant(), result.detail());
+    return access.forPlayer(playerId, playerName).record();
   }
 }

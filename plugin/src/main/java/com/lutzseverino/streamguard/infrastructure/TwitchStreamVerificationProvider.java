@@ -7,6 +7,7 @@ import com.lutzseverino.streamguard.application.StreamMetadataProvider;
 import com.lutzseverino.streamguard.application.StreamVerificationProvider;
 import com.lutzseverino.streamguard.application.VerificationResult;
 import com.lutzseverino.streamguard.domain.StreamLink;
+import com.lutzseverino.streamguard.domain.StreamProviderId;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -38,7 +39,7 @@ public final class TwitchStreamVerificationProvider
   private final boolean enabled;
   private final String clientId;
   private final String clientSecret;
-  private final HttpClient httpClient;
+  private final Transport transport;
   private final Logger logger;
   private String accessToken = "";
   private Instant tokenExpiresAt = Instant.EPOCH;
@@ -53,10 +54,32 @@ public final class TwitchStreamVerificationProvider
 
   public TwitchStreamVerificationProvider(
       boolean enabled, String clientId, String clientSecret, Logger logger) {
+    this(enabled, clientId, clientSecret, logger, httpTransport());
+  }
+
+  @FunctionalInterface
+  interface Transport {
+    String send(HttpRequest request) throws IOException, InterruptedException;
+  }
+
+  private static Transport httpTransport() {
+    HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
+    return request -> {
+      HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+      if (response.statusCode() < 200 || response.statusCode() >= 300) {
+        String operation = TOKEN_URI.equals(request.uri()) ? "token request" : "Twitch";
+        throw new IOException(operation + " returned HTTP " + response.statusCode());
+      }
+      return response.body();
+    };
+  }
+
+  TwitchStreamVerificationProvider(
+      boolean enabled, String clientId, String clientSecret, Logger logger, Transport transport) {
     this.enabled = enabled;
     this.clientId = clientId == null ? "" : clientId;
     this.clientSecret = clientSecret == null ? "" : clientSecret;
-    this.httpClient = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
+    this.transport = transport;
     this.logger = logger;
   }
 
@@ -74,12 +97,12 @@ public final class TwitchStreamVerificationProvider
       return offlineResults(links, "Twitch credentials are missing.");
     }
     try {
-      Map<String, JsonObject> streamsByLogin = liveStreamsByLogin(links);
+      Map<StreamLink, JsonObject> streams = liveStreams(links);
       Map<StreamLink, VerificationResult> results = new LinkedHashMap<>();
       for (StreamLink link : links) {
         results.put(
             link,
-            streamsByLogin.containsKey(normalizeLogin(link.channel()))
+            streams.containsKey(normalized(link))
                 ? VerificationResult.live(link.providerId(), "Twitch channel is live.")
                 : VerificationResult.offline(link.providerId(), "Twitch channel is not live."));
       }
@@ -100,7 +123,9 @@ public final class TwitchStreamVerificationProvider
       return Optional.empty();
     }
     try {
-      return liveStream(link).map(stream -> metadataFromStream(link, stream));
+      return Optional.ofNullable(liveStreams(List.of(link)).get(normalized(link)))
+          .filter(stream -> !link.byId() || string(stream, "user_login").isPresent())
+          .map(stream -> metadataFromStream(link, stream));
     } catch (IOException | RuntimeException exception) {
       logger.log(
           Level.WARNING, "Twitch metadata lookup failed for " + link.channel() + ".", exception);
@@ -111,50 +136,44 @@ public final class TwitchStreamVerificationProvider
     }
   }
 
-  private Optional<JsonObject> liveStream(StreamLink link)
-      throws IOException, InterruptedException {
-    return Optional.ofNullable(
-        liveStreamsByLogin(List.of(link)).get(normalizeLogin(link.channel())));
+  private static StreamLink normalized(StreamLink link) {
+    return link.byId() ? link : new StreamLink(link.providerId(), normalizeLogin(link.channel()));
   }
 
-  private Map<String, JsonObject> liveStreamsByLogin(Collection<StreamLink> links)
+  private Map<StreamLink, JsonObject> liveStreams(Collection<StreamLink> links)
       throws IOException, InterruptedException {
-    Map<String, String> uniqueLogins = new LinkedHashMap<>();
-    for (StreamLink link : links) {
-      String login = normalizeLogin(link.channel());
-      if (!login.isBlank()) {
-        uniqueLogins.putIfAbsent(login, login);
-      }
-    }
-    if (uniqueLogins.isEmpty()) {
+    List<StreamLink> unique =
+        links.stream().map(TwitchStreamVerificationProvider::normalized).distinct().toList();
+    if (unique.isEmpty()) {
       return Map.of();
     }
-
     String token = accessToken();
-    Map<String, JsonObject> streamsByLogin = new LinkedHashMap<>();
-    List<String> logins = List.copyOf(uniqueLogins.keySet());
-    for (int index = 0; index < logins.size(); index += MAX_STREAMS_PER_REQUEST) {
-      List<String> chunk =
-          logins.subList(index, Math.min(index + MAX_STREAMS_PER_REQUEST, logins.size()));
+    Map<StreamLink, JsonObject> streams = new LinkedHashMap<>();
+    for (int index = 0; index < unique.size(); index += MAX_STREAMS_PER_REQUEST) {
+      var chunk = unique.subList(index, Math.min(index + MAX_STREAMS_PER_REQUEST, unique.size()));
       JsonObject body = fetchStreams(token, chunk);
-      if (!body.has("data") || body.getAsJsonArray("data").isEmpty()) {
+      if (!body.has("data")) {
         continue;
       }
-      for (int streamIndex = 0; streamIndex < body.getAsJsonArray("data").size(); streamIndex++) {
-        JsonObject stream = body.getAsJsonArray("data").get(streamIndex).getAsJsonObject();
+      for (var element : body.getAsJsonArray("data")) {
+        var stream = element.getAsJsonObject();
+        string(stream, "user_id")
+            .ifPresent(
+                id -> streams.put(new StreamLink(StreamProviderId.TWITCH, id, true), stream));
         string(stream, "user_login")
             .map(TwitchStreamVerificationProvider::normalizeLogin)
-            .ifPresent(login -> streamsByLogin.put(login, stream));
+            .ifPresent(
+                login -> streams.put(new StreamLink(StreamProviderId.TWITCH, login), stream));
       }
     }
-    return streamsByLogin;
+    return streams;
   }
 
-  private JsonObject fetchStreams(String token, List<String> logins)
+  private JsonObject fetchStreams(String token, List<StreamLink> links)
       throws IOException, InterruptedException {
-    StringBuilder query = new StringBuilder("type=live&first=").append(logins.size());
-    for (String login : logins) {
-      query.append("&user_login=").append(encode(login));
+    StringBuilder query = new StringBuilder("type=live&first=").append(links.size());
+    for (var link : links) {
+      query.append(link.byId() ? "&user_id=" : "&user_login=").append(encode(link.channel()));
     }
     URI uri = URI.create("https://api.twitch.tv/helix/streams?" + query);
     HttpRequest request =
@@ -164,11 +183,7 @@ public final class TwitchStreamVerificationProvider
             .header("Authorization", "Bearer " + token)
             .GET()
             .build();
-    HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-      throw new IOException("Twitch returned HTTP " + response.statusCode());
-    }
-    return JsonParser.parseString(response.body()).getAsJsonObject();
+    return JsonParser.parseString(transport.send(request)).getAsJsonObject();
   }
 
   private synchronized String accessToken() throws IOException, InterruptedException {
@@ -187,11 +202,7 @@ public final class TwitchStreamVerificationProvider
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
-    HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-      throw new IOException("token request returned HTTP " + response.statusCode());
-    }
-    JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+    JsonObject json = JsonParser.parseString(transport.send(request)).getAsJsonObject();
     accessToken = json.get("access_token").getAsString();
     int expiresIn = json.has("expires_in") ? json.get("expires_in").getAsInt() : 3600;
     tokenExpiresAt = Instant.now().plusSeconds(Math.max(60, expiresIn));

@@ -1,0 +1,58 @@
+# Verified accounts
+
+Share one `VerifiedAccountLedger` per data directory. Give it a
+`JsonVerifiedAccountStore`, the active `SessionRegistry`, the clock and the same
+maximum status age as the access policy. Pass one
+`EffectiveAccess(playerRepository, ownershipMode, ledger)` to `AccessService`,
+`StreamService` and `LiveFeedService`. Mode defaults to off. With it on,
+nominations are ignored and `StreamService.link` throws `IllegalStateException`.
+Bypasses and operator verification still work.
+
+## Ledger operations
+
+`AccountId` pairs a provider with its stable ID. Display names can change.
+`account(id)` returns the verified owner record, `grants(id)` lists shares and
+`eligible(player)` returns owned and shared accounts with their actual owners.
+
+| Operation | Effect |
+| --- | --- |
+| `link(player, id, displayName)` | Call only after proof. Refresh the same account or replace the player's previous account on that provider. Other providers stay linked. |
+| `grant(id, player, operator)` | Share a verified account. The caller checks permission. A null operator means console. |
+| `removeGrant(id, player, operator)` | Revoke just that player's share. |
+| `unlink(player, provider)` | Revoke the player's owned account on that provider. |
+| `invalidate(id)` | Report a confirmed provider-side revocation. |
+
+Mutations return `SUCCESS`, `TAKEN` for another owner's account, `NOT_FOUND`
+for a missing target or `STORAGE_FAILURE` for an unreadable ledger or failed
+write. A failed operation leaves the last commit intact. The ledger keeps no
+user tokens, so it cannot detect provider revocation continuously.
+
+## Checks and revocation
+
+`StreamService.verifyAll` checks distinct eligible links in one round. Use
+`AccountId.streamLink()` to preserve the stable ID in provider and cache keys.
+Twitch uses `user_id` and the feed requires the returned `user_login`. YouTube
+uses the channel ID. Any live result qualifies. If none is live and a result is
+unavailable, the previous status keeps its original age. Offline or failed
+checks never revoke ownership or grants.
+
+Replacement, unlink and invalidation remove the account, all its grants and
+their checks together. A late check cannot restore a revoked link. For each
+affected player in session with a fresh live check on the removed link, access
+continues until exactly two minutes after revocation. Removing a grant applies
+the same rule to its recipient. The first deadline is absolute per player and
+survives reconnect, restart and further revocation. It never advertises a live
+stream. Other eligible live accounts still qualify normally.
+
+## Storage
+
+`VerifiedAccountStore.Snapshot` is UTF-8 JSON in `verified-accounts.json`
+beside `data.yml`. It holds `accounts` with owner and verification time,
+`grants` with recipient, operator and grant time, `checks` per player and
+account, and `deadlines` keyed by player UUID. Times are ISO-8601 instants.
+Writes use a temporary file and atomic replacement. A missing file starts
+empty. An unreadable or invalid file disables eligibility and writes for that
+ledger instance. Reopen after repair.
+
+Tests can call `VerifiedAccountsFixture.populate(ledger)` for one owner on both
+providers and a guest sharing the Twitch account.

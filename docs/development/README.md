@@ -73,5 +73,6 @@ existing check list without requiring the newer test file.
 ## Documents
 
 - [Plugin architecture](architecture.md): plugin dependency direction and composition.
+- [Verified accounts](verified-accounts.md) covers ledger operations, eligibility and storage.
 - [Sandbox verification](verify-agent-sandbox.sh): build both image layers and validate a fresh checkout as the unprivileged agent.
 - [Documentation Templates](templates/README.md): documentation templates.
