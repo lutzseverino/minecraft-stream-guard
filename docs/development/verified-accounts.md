@@ -37,12 +37,19 @@ unavailable, the previous status keeps its original age. Offline or failed
 checks never revoke ownership or grants.
 
 Replacement, unlink and invalidation remove the account, all its grants and
-their checks together. A late check cannot restore a revoked link. For each
-affected player in session with a fresh live check on the removed link, access
-continues until exactly two minutes after revocation. Removing a grant applies
-the same rule to its recipient. The first deadline is absolute per player and
-survives reconnect, restart and further revocation. It never advertises a live
-stream. Other eligible live accounts still qualify normally.
+their checks together. A late check cannot restore a revoked link. Each player
+in session gets exactly two minutes of access from the revocation that removes
+their last eligible link with a fresh live status. If another eligible account
+is still live and fresh, no deadline is recorded. Removing a grant applies the
+same rule to its recipient. The allowance never advertises a live stream.
+
+The deadline stays recorded even after it expires. Reconnecting, restarting,
+linking an offline account or further revocations cannot reset or extend it.
+While recorded, it suppresses ordinary join grace. Bypasses, operator
+verification and eligible live accounts still allow access. A later check
+that records an eligible account as live clears the player's deadline in the
+same write, so losing the last fresh live link again starts a full two minutes.
+With ownership mode off, join grace is unchanged.
 
 ## Storage
 

@@ -18,6 +18,7 @@ import com.lutzseverino.streamguard.domain.StreamGuardPolicy;
 import com.lutzseverino.streamguard.domain.StreamLink;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
 import com.lutzseverino.streamguard.infrastructure.JsonVerifiedAccountStore;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -227,13 +228,16 @@ final class OwnershipModeTest {
   }
 
   @Test
-  void revocationKeepsOtherLiveAccountAndNeverExtendsDeadlineAcrossReconnectAndReload() {
+  void eachPlayersAllowanceStartsWhenTheirLastFreshLiveLinkIsRevoked() throws IOException {
     populate(ledger);
     sessions.playerJoined(OWNER);
     sessions.playerJoined(GUEST);
     streams.verifyAll(BOTH);
     assertTrue(allowed(GUEST));
     ledger.unlink(OWNER, StreamProviderId.TWITCH);
+    assertEquals(
+        Map.of(GUEST, NOW.plusSeconds(120)),
+        new JsonVerifiedAccountStore(directory).load().deadlines());
     assertEquals(GateState.VERIFIED, gate(OWNER));
     assertEquals(YOUTUBE.streamLink(), streams.status(OWNER, "Owner").streamLink());
     assertTrue(streams.status(GUEST, "Guest").streamLinkOptional().isEmpty());
@@ -251,10 +255,93 @@ final class OwnershipModeTest {
       assertEquals(GateState.BYPASSED, gate(player));
     }
     open(NOW.plusSeconds(120));
-    for (var player : List.of(OWNER, GUEST)) {
-      assertFalse(allowed(player));
-      assertEquals(GateState.UNLINKED, gate(player));
-    }
+    assertFalse(allowed(GUEST));
+    assertEquals(GateState.UNLINKED, gate(GUEST));
+    open(NOW.plusSeconds(180).minusNanos(1));
+    assertTrue(allowed(OWNER));
+    assertEquals(GateState.BYPASSED, gate(OWNER));
+    open(NOW.plusSeconds(180));
+    assertFalse(allowed(OWNER));
+    assertEquals(GateState.UNLINKED, gate(OWNER));
+  }
+
+  @Test
+  void aLaterLiveCheckClearsTheDeadlineAndAllowsAnotherFullTwoMinutes() throws IOException {
+    var store = new JsonVerifiedAccountStore(directory);
+    populate(ledger);
+    sessions.playerJoined(GUEST);
+    streams.verify(GUEST, "Guest");
+    ledger.removeGrant(TWITCH, GUEST, OPERATOR);
+    open(NOW.plusSeconds(600));
+    assertFalse(allowed(GUEST));
+    ledger.grant(TWITCH, GUEST, OPERATOR);
+    assertEquals(NOW.plusSeconds(120), store.load().deadlines().get(GUEST));
+    assertTrue(streams.verify(GUEST, "Guest").live());
+    assertFalse(store.load().deadlines().containsKey(GUEST));
+
+    open(NOW.plusSeconds(660));
+    sessions.playerJoined(GUEST);
+    ledger.invalidate(TWITCH);
+    open(NOW.plusSeconds(780).minusNanos(1));
+    assertTrue(allowed(GUEST));
+    open(NOW.plusSeconds(780));
+    assertFalse(allowed(GUEST));
+  }
+
+  @Test
+  void offlineRelinkAndFurtherRevocationKeepTheFirstDeadline() {
+    ledger.link(OWNER, TWITCH, "Alex");
+    sessions.playerJoined(OWNER);
+    streams.verify(OWNER, "Owner");
+    ledger.invalidate(TWITCH);
+    open(NOW.plusSeconds(60));
+    sessions.playerJoined(OWNER);
+    ledger.link(OWNER, TWITCH, "Alex");
+    assertTrue(allowed(OWNER));
+    provider = link -> VerificationResult.offline(link.providerId(), "offline");
+    mode(true);
+    assertFalse(streams.verify(OWNER, "Owner").live());
+    assertTrue(allowed(OWNER));
+    ledger.invalidate(TWITCH);
+    open(NOW.plusSeconds(119));
+    assertTrue(allowed(OWNER));
+    open(NOW.plusSeconds(120));
+    assertFalse(allowed(OWNER));
+  }
+
+  @Test
+  void reconnectDuringOrAfterAllowanceCannotAddJoinGrace() {
+    var grace =
+        new StreamGuardPolicy(EnumSet.allOf(GuardedAction.class), Duration.ofMinutes(5), AGE);
+    populate(ledger);
+    sessions.playerJoined(GUEST);
+    streams.verify(GUEST, "Guest");
+    ledger.removeGrant(TWITCH, GUEST, OPERATOR);
+    sessions.playerLeft(GUEST);
+
+    open(NOW.plusSeconds(60));
+    sessions.playerJoined(GUEST);
+    guard = new AccessService(access, sessions, grace, clock);
+    assertTrue(allowed(GUEST));
+    guard =
+        new AccessService(
+            access, sessions, grace, Clock.fixed(NOW.plusSeconds(120), ZoneOffset.UTC));
+    assertFalse(allowed(GUEST));
+
+    open(NOW.plusSeconds(121));
+    sessions.playerJoined(GUEST);
+    sessions.playerJoined(OWNER);
+    guard = new AccessService(access, sessions, grace, clock);
+    assertFalse(allowed(GUEST));
+    assertTrue(allowed(OWNER));
+    assertTrue(guard.decide(GUEST, "Guest", GuardedAction.BLOCK_BREAK, true).allowed());
+    mode(false);
+    guard = new AccessService(access, sessions, grace, clock);
+    assertTrue(allowed(GUEST));
+    mode(true);
+    guard = new AccessService(access, sessions, grace, clock);
+    streams.manuallyVerify(GUEST, "Guest", "event");
+    assertTrue(allowed(GUEST));
   }
 
   @Test

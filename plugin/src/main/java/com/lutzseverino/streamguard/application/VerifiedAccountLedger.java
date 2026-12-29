@@ -150,13 +150,14 @@ public final class VerifiedAccountLedger {
   }
 
   private void remove(State next, AccountId id, UUID player, Instant now) {
-    Entry removed = next.links(player).remove(id);
-    if (next.links(player).isEmpty()) {
+    var remaining = next.links(player);
+    Entry removed = remaining.remove(id);
+    if (remaining.isEmpty()) {
       next.players.remove(player);
     }
     if (sessions.sessionFor(player) != null
-        && removed.status() != null
-        && removed.status().grantsAccessAt(now, maximumStatusAge)) {
+        && freshLive(removed.status(), now)
+        && remaining.values().stream().noneMatch(entry -> freshLive(entry.status(), now))) {
       next.deadlines.putIfAbsent(player, now.plus(REVOCATION_ALLOWANCE));
     }
   }
@@ -183,8 +184,12 @@ public final class VerifiedAccountLedger {
           available.put(id, result);
         }
       }
-      if (unavailable && available.values().stream().noneMatch(VerificationResult::live)) {
+      boolean live = available.values().stream().anyMatch(VerificationResult::live);
+      if (unavailable && !live) {
         continue;
+      }
+      if (live) {
+        next.deadlines.remove(player);
       }
       for (var check : available.entrySet()) {
         var grant = state.links(player).get(check.getKey()).grant();
@@ -229,7 +234,11 @@ public final class VerifiedAccountLedger {
   }
 
   boolean freshLive(VerificationStatus status) {
-    return status != null && status.grantsAccessAt(clock.instant(), maximumStatusAge);
+    return freshLive(status, clock.instant());
+  }
+
+  private boolean freshLive(VerificationStatus status, Instant now) {
+    return status != null && status.grantsAccessAt(now, maximumStatusAge);
   }
 
   synchronized Eligibility eligibility(UUID player) {

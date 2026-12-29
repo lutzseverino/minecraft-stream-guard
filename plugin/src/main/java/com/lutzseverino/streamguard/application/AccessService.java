@@ -37,9 +37,9 @@ public final class AccessService {
       UUID playerId, String playerName, GuardedAction action, boolean permissionBypass) {
     var view = access.forPlayer(playerId, playerName);
     var now = clock.instant();
-    var decision =
-        policy.decide(
-            action, view.record(), sessionRegistry.sessionFor(playerId), permissionBypass, now);
+    // Even an expired deadline suppresses join grace until a new live check clears it.
+    var session = view.deadline() == null ? sessionRegistry.sessionFor(playerId) : null;
+    var decision = policy.decide(action, view.record(), session, permissionBypass, now);
     return !decision.allowed() && view.allowanceAt(now)
         ? AccessDecision.allow(AccessDecision.Reason.GRACE_PERIOD)
         : decision;
