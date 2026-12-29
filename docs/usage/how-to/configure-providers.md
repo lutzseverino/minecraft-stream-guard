@@ -1,5 +1,7 @@
 # Configure Twitch and YouTube
 
+The channel examples below use the default public nomination mode.
+
 ## Configure Twitch
 
 Create a Twitch application with access to the Helix API, then configure:
@@ -47,8 +49,8 @@ present.
 
 > [!IMPORTANT]
 > These APIs report whether a public channel or video is live. They do not prove
-> that the Minecraft player owns it. Use an administrator-controlled ownership
-> check when the honor system is not sufficient for your server.
+> that the Minecraft player owns it. To require proof, keep these live checks
+> enabled and [configure OAuth](verify-account-ownership.md).
 
 ## Tune Provider Traffic
 

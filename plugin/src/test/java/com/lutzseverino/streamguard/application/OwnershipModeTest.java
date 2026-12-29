@@ -495,4 +495,20 @@ final class OwnershipModeTest {
     assertTrue(allowed(OWNER));
     assertTrue(feed(StreamMetadataProvider.none()).snapshot(audience).streamers().isEmpty());
   }
+
+  @Test
+  void lateLiveCheckCannotOverwriteAReopenedLedger() {
+    populate(ledger);
+    provider =
+        link -> {
+          ledger.close();
+          open(NOW);
+          ledger.unlink(OWNER, StreamProviderId.TWITCH);
+          return VerificationResult.live(link.providerId(), "late");
+        };
+    mode(true);
+    streams.verify(GUEST, "Guest");
+    open(NOW);
+    assertTrue(ledger.account(TWITCH).isEmpty());
+  }
 }

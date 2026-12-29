@@ -149,6 +149,15 @@ final class OAuthLinkingTest {
   }
 
   @Test
+  void shutdownDuringExchangeRejectsLateCommitsAndNewAttempts() {
+    duringLookup = linking::shutdown;
+    assertEquals(Outcome.INVALID, finish(linking.start(TWITCH, create(TWITCH))).outcome());
+    assertTrue(commits.isEmpty());
+    assertTrue(linking.create(player, "player", TWITCH, "es_ES").isEmpty());
+    assertEquals(1, revoked);
+  }
+
+  @Test
   void expiryWhileProviderIsAnsweringCannotCommit() {
     duringLookup = () -> now = now.plusSeconds(600);
     assertEquals(Outcome.INVALID, finish(linking.start(TWITCH, create(TWITCH))).outcome());

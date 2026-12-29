@@ -27,10 +27,20 @@ a confirmed offline result and should not silently become an offline denial.
 Slow results are discarded when a player has since changed their link or an
 administrator has changed their state.
 
-Provider verification is not an identity proof. Twitch and YouTube expose public
-live status, so a player can submit a channel they do not own. Servers that
-cannot rely on an honor system need a separate administrator-controlled
-ownership process.
+## Ownership and revocation
+
+By default, players nominate a public channel. A live result alone cannot
+prove control. With [OAuth enabled](../how-to/verify-account-ownership.md),
+access, status, rechecks and the feed ignore nominations and use verified
+accounts owned by or shared with the player. Any fresh live result qualifies.
+Offline results and provider failures leave ownership and shares intact.
+
+Unlinking or replacing an account revokes its shares and checks. Removing a
+share revokes only the recipient’s access to that account. If a revocation
+takes away a connected player’s last fresh live account, they get exactly
+two minutes of access. This allowance never advertises a live stream.
+Rejoining, restarting or another revocation cannot extend it. It suppresses
+join grace until a new eligible live check clears the deadline.
 
 Bypasses are explicit operational exceptions. Temporary bypasses have a bounded
 duration; persistent bypasses remain until removed. Reasons make administrator

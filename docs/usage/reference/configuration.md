@@ -52,6 +52,28 @@ row count, filler, cancel item, and each provider button. Item definitions accep
 `verify-after-link`. Inventory slots are zero-based Bukkit slots and must fit
 within the configured row count.
 
+## `oauth`
+
+| Setting | Meaning |
+| --- | --- |
+| `enabled` | Require verified accounts and enable linking. Defaults to false. |
+| `origin` | Public HTTPS origin without a path or trailing slash. |
+| `cookie-name` | Unique browser cookie name starting with `__Host-`. |
+| `enrollment-file` | External JSON file holding OAuth client credentials and callback URLs. |
+
+The last three values default to empty. See
+[verify account ownership](../how-to/verify-account-ownership.md) for setup.
+OAuth shares the listener address and port even with the feed disabled.
+The provider picker starts OAuth directly and ignores chat input settings.
+Invalid OAuth settings or enrollment disable new links while enforcement
+continues.
+
+Linking, unlinking and sharing use the client locale. Prefixes `es`, `ca` or
+`val`, and `en` select `es_ES`, `ca_ES` and `en_US` respectively. Other
+languages and ordinary messages use `language.default-locale`. The plugin
+preserves installed catalogs and fills missing keys from the same bundled
+language. Catalan includes only the new account messages.
+
 ## `web.live-feed`
 
 | Setting | Meaning |
@@ -89,7 +111,5 @@ required credentials. Both bundled providers are disabled by default. Enabling
 one with incomplete credentials logs a warning and leaves it unavailable. Keep
 credentials out of version control.
 
-StreamGuard verifies public live status, not ownership of the linked channel.
-Self-service linking is therefore an honor system unless the server adds an
-administrator-controlled ownership check. See
-[configure providers](../how-to/configure-providers.md) for examples.
+In ownership mode a provider must also be enrolled for OAuth. See
+[configure providers](../how-to/configure-providers.md) for live checks.

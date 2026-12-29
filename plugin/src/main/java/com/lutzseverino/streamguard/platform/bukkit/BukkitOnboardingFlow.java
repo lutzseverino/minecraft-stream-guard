@@ -32,6 +32,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 @SuppressWarnings("deprecation")
 public final class BukkitOnboardingFlow implements Listener {
 
+  private final BukkitAccounts accounts;
   private final JavaPlugin plugin;
   private final StreamService streamService;
   private final StreamProviderRegistry providerRegistry;
@@ -46,7 +47,9 @@ public final class BukkitOnboardingFlow implements Listener {
       StreamProviderRegistry providerRegistry,
       BukkitStreamVerificationRunner verificationRunner,
       MessageService messages,
-      StreamGuardSettings.Onboarding settings) {
+      StreamGuardSettings.Onboarding settings,
+      BukkitAccounts accounts) {
+    this.accounts = accounts;
     this.plugin = plugin;
     this.streamService = streamService;
     this.providerRegistry = providerRegistry;
@@ -57,15 +60,27 @@ public final class BukkitOnboardingFlow implements Listener {
 
   public void open(Player player) {
     if (!settings.enabled()) {
+      if (accounts != null) {
+        accounts.usage(player, false);
+        return;
+      }
       player.sendMessage(messages.renderLegacyDefault("stream.setup.disabled", Map.of()));
       return;
     }
     List<StreamGuardSettings.ProviderButton> buttons =
         settings.providerPicker().providers().stream()
             .filter(StreamGuardSettings.ProviderButton::enabled)
-            .filter(button -> providerRegistry.linkable(button.providerId()))
+            .filter(
+                button ->
+                    accounts != null
+                        ? accounts.linkable().contains(button.providerId().value())
+                        : providerRegistry.linkable(button.providerId()))
             .toList();
     if (buttons.isEmpty()) {
+      if (accounts != null) {
+        accounts.unavailable(player);
+        return;
+      }
       player.sendMessage(messages.renderLegacyDefault("stream.setup.no-providers", Map.of()));
       return;
     }
@@ -102,7 +117,15 @@ public final class BukkitOnboardingFlow implements Listener {
               "platform", button.providerId().displayName(),
               "provider", button.providerId().value(),
               "input_hint", button.inputHint());
-      inventory.setItem(slot, item(button.item(), placeholders));
+      var icon = item(button.item(), placeholders);
+      if (accounts != null) {
+        var meta = icon.getItemMeta();
+        if (meta != null) {
+          meta.setLore(List.of(accounts.button(player, button.providerId())));
+          icon.setItemMeta(meta);
+        }
+      }
+      inventory.setItem(slot, icon);
       holder.addProvider(slot, button.providerId(), button.inputHint());
     }
 
@@ -150,7 +173,15 @@ public final class BukkitOnboardingFlow implements Listener {
       return;
     }
     player.closeInventory();
-    startChatInput(player, choice);
+    choose(player, choice.providerId(), choice.inputHint());
+  }
+
+  public void choose(Player player, StreamProviderId provider, String hint) {
+    if (accounts != null) {
+      accounts.start(player, provider);
+    } else {
+      startChatInput(player, new ProviderChoice(provider, hint));
+    }
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

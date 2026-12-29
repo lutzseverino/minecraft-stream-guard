@@ -22,6 +22,7 @@ import org.jetbrains.annotations.NotNull;
 
 public final class StreamGuardAdminCommand implements CommandExecutor, TabCompleter {
 
+  private final BukkitAccounts accounts;
   private final BypassService bypassService;
   private final StreamService streamService;
   private final MessageService messages;
@@ -33,7 +34,9 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       StreamService streamService,
       MessageService messages,
       StreamGuardSettings settings,
-      Runnable reloadAction) {
+      Runnable reloadAction,
+      BukkitAccounts accounts) {
+    this.accounts = accounts;
     this.bypassService = bypassService;
     this.streamService = streamService;
     this.messages = messages;
@@ -49,6 +52,16 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       @NotNull String[] args) {
     if (args.length == 0) {
       sender.sendMessage(messages.renderLegacyDefault("admin.usage", Map.of("label", label)));
+      if (accounts != null && sender.hasPermission("streamguard.admin")) {
+        accounts.usage(sender, true);
+      }
+      return true;
+    }
+    if (accounts != null
+        && ("share".equalsIgnoreCase(args[0]) || "unlink".equalsIgnoreCase(args[0]))) {
+      if (!lacksPermission(sender, "streamguard.admin")) {
+        accounts.admin(sender, args);
+      }
       return true;
     }
     if ("reload".equalsIgnoreCase(args[0])) {
@@ -103,6 +116,9 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       return true;
     }
     sender.sendMessage(messages.renderLegacyDefault("admin.usage", Map.of("label", label)));
+    if (accounts != null && sender.hasPermission("streamguard.admin")) {
+      accounts.usage(sender, true);
+    }
     return true;
   }
 
@@ -112,6 +128,22 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       @NotNull Command command,
       @NotNull String alias,
       @NotNull String[] args) {
+    if (accounts != null && sender.hasPermission("streamguard.admin")) {
+      if (args.length == 1) {
+        return List.of("status", "bypass", "verify", "unverify", "reload", "share", "unlink");
+      }
+      boolean share = "share".equalsIgnoreCase(args[0]);
+      boolean unlink = "unlink".equalsIgnoreCase(args[0]);
+      if (share && args.length == 2) {
+        return List.of("add", "remove");
+      }
+      if ((share || unlink) && args.length == 3) {
+        return BukkitAccounts.PROVIDERS;
+      }
+      if ((share && (args.length == 4 || args.length == 5)) || (unlink && args.length == 2)) {
+        return sender.getServer().getOnlinePlayers().stream().map(Player::getName).toList();
+      }
+    }
     if (args.length == 1) {
       return List.of("status", "bypass", "verify", "unverify", "reload");
     }

@@ -1,10 +1,18 @@
 package com.lutzseverino.streamguard.i18n;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.lutzseverino.streamguard.application.OAuthLinking.Outcome;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class MessageServiceTest {
 
@@ -20,5 +28,78 @@ final class MessageServiceTest {
                     Map.of("channel", "<red>not formatting</red>")));
 
     assertEquals("Channel: <red>not formatting</red>", rendered);
+  }
+
+  @Test
+  void localizedLinkTextFallsBackWithinLanguage(@TempDir Path lang) throws Exception {
+    Files.writeString(lang.resolve("es_ES.yml"), "stream:\n  link:\n    saved: anterior\n");
+    Files.writeString(lang.resolve("en_US.yml"), "stream:\n  link:\n    saved: old\n");
+    Files.writeString(lang.resolve("ca_ES.yml"), "stream:\n  link:\n    taken: custom\n");
+    var messages = new MessageService(lang.toFile(), "es_ES", "en_US");
+    assertEquals("ca_ES", messages.linkLocale("val_ES"));
+    assertEquals("ca_ES", messages.linkLocale("ca-AD"));
+    assertEquals("en_US", messages.linkLocale("en_GB"));
+    assertEquals("es_ES", messages.linkLocale("es_MX"));
+    assertEquals("es_ES", messages.linkLocale("fr_FR"));
+    assertEquals("anterior", messages.renderPlainDefault("stream.link.saved", Map.of()));
+    assertEquals("custom", messages.legacy("ca_ES", "stream.link.taken", Map.of()));
+    assertTrue(
+        messages
+            .page("ca_ES", Outcome.INVALID, Map.of("provider", "Twitch"))
+            .contains("L'enllaç ha caducat. Escriu /stream link twitch"));
+    assertTrue(
+        messages
+            .page(
+                "en_US",
+                Outcome.LINKED,
+                Map.of("provider", "YouTube", "account", "<red>Title</red>"))
+            .contains("Your YouTube account <red>Title</red>"));
+    assertTrue(
+        messages.renderPlainDefault("stream.link.start", Map.of()).contains("Abre este enlace"));
+    for (var language : List.of("ca_ES", "es_ES", "en_US")) {
+      for (var result : Outcome.values()) {
+        if (result != Outcome.LINKED)
+          assertTrue(
+              messages
+                  .page(language, result, Map.of("provider", "YouTube"))
+                  .contains("/stream link youtube"));
+      }
+    }
+  }
+
+  @Test
+  void accountTitlesCannotSupplyLegacyColorsOrMorePlaceholders(@TempDir Path lang) {
+    var messages = new MessageService(lang.toFile(), "en_US", "en_US");
+    var fields = Map.of("provider", "Twitch", "account", "§a{provider}<red>");
+    String chat = messages.chatResult("en_US", Outcome.LINKED, fields);
+    assertTrue(chat.contains("{provider}<red>"), chat);
+    assertTrue(!chat.contains("§a{provider}"), chat);
+  }
+
+  @Test
+  void allNewKeysHaveMatchingPlaceholders() {
+    var ca = keys("ca_ES");
+    assertTrue(ca.containsKey("stream.link.start"));
+    assertEquals(ca, keys("en_US"));
+    assertEquals(ca, keys("es_ES"));
+  }
+
+  private Map<String, List<String>> keys(String locale) {
+    var keys = new TreeMap<String, List<String>>();
+    var variable = Pattern.compile("\\{\\w+\\}");
+    MessageService.bundled(locale)
+        .forEach(
+            (key, value) -> {
+              if (key.startsWith("stream.link.")
+                  && !List.of(
+                          "stream.link.saved",
+                          "stream.link.invalid-platform",
+                          "stream.link.unsupported-platform")
+                      .contains(key)) {
+                keys.put(
+                    key, variable.matcher(value).results().map(r -> r.group()).sorted().toList());
+              }
+            });
+    return keys;
   }
 }

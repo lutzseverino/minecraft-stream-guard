@@ -36,7 +36,7 @@ public final class VerifiedAccountLedger {
   private final SessionRegistry sessions;
   private final Duration maximumStatusAge;
   private State state;
-  private final boolean readable;
+  private boolean readable;
 
   public VerifiedAccountLedger(
       VerifiedAccountStore store,
@@ -55,6 +55,11 @@ public final class VerifiedAccountLedger {
       return;
     }
     readable = true;
+  }
+
+  /** Prevent late asynchronous checks from writing after the data directory is reopened. */
+  public synchronized void close() {
+    readable = false;
   }
 
   public synchronized Optional<VerifiedAccount> account(AccountId id) {
@@ -164,6 +169,9 @@ public final class VerifiedAccountLedger {
 
   synchronized void recordChecks(
       Map<UUID, Eligibility> expected, Map<StreamLink, VerificationResult> results) {
+    if (!readable) {
+      return;
+    }
     State next = new State(state);
     Instant now = clock.instant();
     boolean changed = false;
@@ -203,7 +211,7 @@ public final class VerifiedAccountLedger {
   }
 
   synchronized void clearChecks(UUID player) {
-    if (state.links(player).isEmpty()) {
+    if (!readable || state.links(player).isEmpty()) {
       return;
     }
     State next = new State(state);
