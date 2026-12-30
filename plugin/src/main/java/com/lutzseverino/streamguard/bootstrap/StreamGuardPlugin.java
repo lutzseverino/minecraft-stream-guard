@@ -4,6 +4,7 @@ import com.lutzseverino.streamguard.application.AccessService;
 import com.lutzseverino.streamguard.application.BypassService;
 import com.lutzseverino.streamguard.application.CachingStreamMetadataProvider;
 import com.lutzseverino.streamguard.application.CachingStreamVerificationProvider;
+import com.lutzseverino.streamguard.application.EffectiveAccess;
 import com.lutzseverino.streamguard.application.LiveFeedService;
 import com.lutzseverino.streamguard.application.SessionRegistry;
 import com.lutzseverino.streamguard.application.StreamProviderRegistration;
@@ -113,10 +114,11 @@ public final class StreamGuardPlugin extends JavaPlugin {
             settings.enforcement().guardedActions(),
             settings.enforcement().gracePeriod(),
             settings.verification().maximumStatusAge());
-    AccessService accessService = new AccessService(repository, sessionRegistry, policy, clock);
+    EffectiveAccess access = new EffectiveAccess(repository, false, null);
+    AccessService accessService = new AccessService(access, sessionRegistry, policy, clock);
     BypassService bypassService = new BypassService(repository, clock);
     StreamService streamService =
-        new StreamService(repository, verificationProvider, providerRegistry, clock);
+        new StreamService(access, verificationProvider, providerRegistry, clock);
     CachingStreamMetadataProvider liveFeedMetadataProvider =
         new CachingStreamMetadataProvider(
             providerRegistry,
@@ -124,10 +126,7 @@ public final class StreamGuardPlugin extends JavaPlugin {
             Duration.ofSeconds(settings.web().liveFeed().metadataCacheSeconds()));
     LiveFeedService liveFeedService =
         new LiveFeedService(
-            repository,
-            liveFeedMetadataProvider,
-            clock,
-            settings.verification().maximumStatusAge());
+            access, liveFeedMetadataProvider, clock, settings.verification().maximumStatusAge());
     BukkitStreamVerificationRunner verificationRunner =
         new BukkitStreamVerificationRunner(this, streamService, messages);
     onboardingFlow =

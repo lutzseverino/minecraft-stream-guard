@@ -1,9 +1,7 @@
 package com.lutzseverino.streamguard.application;
 
-import com.lutzseverino.streamguard.domain.PlayerAccessRecord;
 import com.lutzseverino.streamguard.domain.StreamLink;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
-import com.lutzseverino.streamguard.domain.VerificationStatus;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Collection;
@@ -18,7 +16,7 @@ public final class LiveFeedService {
   private static final Pattern YOUTUBE_SHORT_URL = Pattern.compile("youtu\\.be/([^/?#]+)");
   private static final Pattern YOUTUBE_LIVE_URL = Pattern.compile("youtube\\.com/live/([^/?#]+)");
 
-  private final PlayerAccessRepository repository;
+  private final EffectiveAccess access;
   private final StreamMetadataProvider metadataProvider;
   private final Clock clock;
   private final Duration maximumStatusAge;
@@ -37,7 +35,15 @@ public final class LiveFeedService {
       StreamMetadataProvider metadataProvider,
       Clock clock,
       Duration maximumStatusAge) {
-    this.repository = repository;
+    this(new EffectiveAccess(repository, false, null), metadataProvider, clock, maximumStatusAge);
+  }
+
+  public LiveFeedService(
+      EffectiveAccess access,
+      StreamMetadataProvider metadataProvider,
+      Clock clock,
+      Duration maximumStatusAge) {
+    this.access = access;
     this.metadataProvider = metadataProvider;
     this.clock = clock;
     this.maximumStatusAge = maximumStatusAge;
@@ -53,27 +59,44 @@ public final class LiveFeedService {
             .toList());
   }
 
+  private Optional<StreamLink> liveLink(LiveFeedPlayer player) {
+    var record = access.forPlayer(player.playerId(), player.playerName()).record();
+    var status = record.verificationStatus();
+    if (status == null
+        || !status.grantsAccessAt(clock.instant(), maximumStatusAge)
+        || (access.ownershipMode() && StreamProviderId.MANUAL.equals(status.providerId()))) {
+      return Optional.empty();
+    }
+    return record
+        .streamLinkOptional()
+        .filter(link -> !StreamProviderId.MANUAL.equals(link.providerId()));
+  }
+
   private Optional<LiveStreamer> liveStreamer(LiveFeedPlayer player) {
-    PlayerAccessRecord accessRecord =
-        repository.getOrCreate(player.playerId(), player.playerName());
-    Optional<StreamLink> link = accessRecord.streamLinkOptional();
-    Optional<VerificationStatus> status = accessRecord.verificationStatusOptional();
-    if (link.isEmpty()
-        || status
-            .filter(value -> value.grantsAccessAt(clock.instant(), maximumStatusAge))
-            .isEmpty()) {
+    var link = liveLink(player);
+    if (link.isEmpty()) {
       return Optional.empty();
     }
     StreamLink streamLink = link.get();
-    if (StreamProviderId.MANUAL.equals(streamLink.providerId())) {
-      return Optional.empty();
-    }
     String provider = streamLink.providerId().value();
     String channel = streamLink.channel();
     Optional<LiveStreamMetadata> metadata = metadataProvider.metadata(streamLink);
-    String feedChannel = metadata.flatMap(LiveStreamMetadata::channelOptional).orElse(channel);
+    // Metadata can take a network round trip, during which eligibility may change.
+    if (access.ownershipMode() && !link.equals(liveLink(player))) {
+      return Optional.empty();
+    }
+    boolean twitchId = streamLink.byId() && StreamProviderId.TWITCH.equals(streamLink.providerId());
+    var login = metadata.flatMap(LiveStreamMetadata::channelOptional);
+    if (twitchId && login.filter(value -> !value.isBlank()).isEmpty()) {
+      return Optional.empty();
+    }
+    String feedChannel = login.orElse(channel);
     String url =
-        metadata.flatMap(LiveStreamMetadata::urlOptional).orElseGet(() -> providerUrl(streamLink));
+        twitchId
+            ? "https://twitch.tv/" + feedChannel
+            : metadata
+                .flatMap(LiveStreamMetadata::urlOptional)
+                .orElseGet(() -> providerUrl(streamLink));
     String embedReference =
         StreamProviderId.TWITCH.equals(streamLink.providerId()) ? feedChannel : url;
     return Optional.of(

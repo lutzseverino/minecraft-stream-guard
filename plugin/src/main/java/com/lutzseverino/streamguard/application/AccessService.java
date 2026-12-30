@@ -3,14 +3,13 @@ package com.lutzseverino.streamguard.application;
 import com.lutzseverino.streamguard.domain.AccessDecision;
 import com.lutzseverino.streamguard.domain.GateState;
 import com.lutzseverino.streamguard.domain.GuardedAction;
-import com.lutzseverino.streamguard.domain.PlayerAccessRecord;
 import com.lutzseverino.streamguard.domain.StreamGuardPolicy;
 import java.time.Clock;
 import java.util.UUID;
 
 public final class AccessService {
 
-  private final PlayerAccessRepository repository;
+  private final EffectiveAccess access;
   private final SessionRegistry sessionRegistry;
   private final StreamGuardPolicy policy;
   private final Clock clock;
@@ -20,7 +19,15 @@ public final class AccessService {
       SessionRegistry sessionRegistry,
       StreamGuardPolicy policy,
       Clock clock) {
-    this.repository = repository;
+    this(new EffectiveAccess(repository, false, null), sessionRegistry, policy, clock);
+  }
+
+  public AccessService(
+      EffectiveAccess access,
+      SessionRegistry sessionRegistry,
+      StreamGuardPolicy policy,
+      Clock clock) {
+    this.access = access;
     this.sessionRegistry = sessionRegistry;
     this.policy = policy;
     this.clock = clock;
@@ -28,17 +35,20 @@ public final class AccessService {
 
   public AccessDecision decide(
       UUID playerId, String playerName, GuardedAction action, boolean permissionBypass) {
-    PlayerAccessRecord accessRecord = repository.getOrCreate(playerId, playerName);
-    return policy.decide(
-        action,
-        accessRecord,
-        sessionRegistry.sessionFor(playerId),
-        permissionBypass,
-        clock.instant());
+    var view = access.forPlayer(playerId, playerName);
+    var now = clock.instant();
+    // Even an expired deadline suppresses join grace until a new live check clears it.
+    var session = view.deadline() == null ? sessionRegistry.sessionFor(playerId) : null;
+    var decision = policy.decide(action, view.record(), session, permissionBypass, now);
+    return !decision.allowed() && view.allowanceAt(now)
+        ? AccessDecision.allow(AccessDecision.Reason.GRACE_PERIOD)
+        : decision;
   }
 
   public GateState gateState(UUID playerId, String playerName, boolean permissionBypass) {
-    PlayerAccessRecord accessRecord = repository.getOrCreate(playerId, playerName);
-    return policy.gateState(accessRecord, permissionBypass, clock.instant());
+    var view = access.forPlayer(playerId, playerName);
+    var now = clock.instant();
+    GateState state = policy.gateState(view.record(), permissionBypass, now);
+    return state != GateState.VERIFIED && view.allowanceAt(now) ? GateState.BYPASSED : state;
   }
 }

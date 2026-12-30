@@ -1,6 +1,8 @@
 package com.lutzseverino.streamguard.application;
 
 import com.lutzseverino.streamguard.domain.StreamProviderId;
+import com.lutzseverino.streamguard.domain.VerificationStatus;
+import java.time.Instant;
 import java.util.Objects;
 
 public record VerificationResult(Outcome outcome, StreamProviderId providerId, String detail) {
@@ -21,6 +23,12 @@ public record VerificationResult(Outcome outcome, StreamProviderId providerId, S
 
   public static VerificationResult unavailable(StreamProviderId providerId, String detail) {
     return new VerificationResult(Outcome.UNAVAILABLE, providerId, detail);
+  }
+
+  VerificationStatus statusAt(Instant now) {
+    return live()
+        ? VerificationStatus.live(providerId, now, detail)
+        : VerificationStatus.unverified(now, detail);
   }
 
   public boolean live() {
