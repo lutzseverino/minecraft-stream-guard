@@ -58,21 +58,24 @@ you do not use it.
 }
 ```
 
-## Route the four requests
+## Route the four paths
 
-Terminate HTTPS at a reverse proxy on the same host. Forward only these exact
-GET paths to the loopback HTTP listener at `127.0.0.1:8127` or the configured
-`web.live-feed.bind-host` and `port`.
+Terminate HTTPS at a reverse proxy on the same host. Forward only the methods
+and exact paths below to the loopback HTTP listener at `127.0.0.1:8127` or the
+configured `web.live-feed.bind-host` and `port`.
 
-- `/oauth/twitch/start`
-- `/oauth/twitch/callback`
-- `/oauth/youtube/start`
-- `/oauth/youtube/callback`
+| Path | Allowed methods |
+| --- | --- |
+| `/oauth/twitch/start` | GET and POST |
+| `/oauth/youtube/start` | GET and POST |
+| `/oauth/twitch/callback` | GET only |
+| `/oauth/youtube/callback` | GET only |
 
-Expose no other path for linking. Keep the listener private. Preserve paths,
-query strings, redirects and cookies in transit. Omit query strings from
-access logs at every layer because they carry one-use codes. Disable caching
-for these routes. The live feed can stay disabled.
+Keep the listener private. Forward paths, query strings, cookies and the
+POST form body and `Content-Type` unchanged. Preserve redirects and
+`Set-Cookie` headers on responses. Keep query strings, request and response
+bodies, and cookies out of logs at every layer. Disable caching for these
+routes. The live feed can stay disabled.
 
 Set the following in `config.yml`, using your own enrollment path and a
 unique cookie name beginning with `__Host-`.
@@ -91,11 +94,19 @@ log and reload again. Existing public nominations no longer qualify.
 
 ## Link and check an account
 
-After logging in, choose a provider in `/stream setup` or type
-`/stream link twitch` or `/stream link youtube`. Open the private link in
-chat and approve access in the same browser. Never share that link.
-It expires in ten minutes. Logging out, leaving, starting another attempt
-or reloading ends the attempt. Run the command again for a new link.
+1. After logging in, choose a provider in `/stream setup` or type
+   `/stream link twitch` or `/stream link youtube`.
+2. Open the private link in chat. Never share it. Check the Minecraft player
+   name and provider on the confirmation page. If the name is not yours or
+   the provider is wrong, close the page.
+3. Select **Continue** and approve access in the same browser on Twitch or
+   Google (for YouTube). Check the player name and provider on the result page.
+   If linking fails, check Minecraft chat for details.
+
+Finish within ten minutes of the in-game command. Opening the page or
+selecting **Continue** does not restart the timer. Logging out, leaving,
+starting another attempt or reloading ends the attempt. Run the command
+again for a new link.
 
 StreamGuard requests revocation of the user token after linking and never
 keeps it. A failed revocation logs a warning. A successful link triggers a

@@ -24,3 +24,13 @@ stream:
     empty: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Encara no tens cap compte verificat. Escriu <aqua>{command}</aqua> per començar.</white>"
     usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Fes servir /stream setup, status, link <provider>, unlink <provider> o verify.</white>"
     admin-usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Fes servir /streamguard share add/remove <proveïdor> <propietari> <jugador> o /streamguard unlink <jugador> <proveïdor>.</white>"
+
+web:
+  confirmation: "Vincularàs el teu compte de {provider} al jugador de Minecraft {player}."
+  warning: "Continua només si ets tu. Si no, tanca aquesta pàgina."
+  continue: "Continua"
+  result:
+    success: "S'ha vinculat el compte de {provider} al jugador de Minecraft {player}."
+    cancelled: "S'ha cancel·lat la vinculació de {provider} amb el jugador de Minecraft {player}."
+    failure: "No s'ha pogut vincular el compte de {provider} al jugador de Minecraft {player}."
+  untrusted: "L'enllaç no és vàlid. Demana'n un altre a Minecraft."

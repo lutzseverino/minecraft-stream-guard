@@ -64,7 +64,8 @@ within the configured row count.
 The last three values default to empty. See
 [verify account ownership](../how-to/verify-account-ownership.md) for setup.
 OAuth shares the listener address and port even with the feed disabled.
-The provider picker starts OAuth directly and ignores chat input settings.
+The provider picker sends a private link to a player confirmation page
+and ignores chat input settings.
 Invalid OAuth settings or enrollment disable new links while enforcement
 continues.
 

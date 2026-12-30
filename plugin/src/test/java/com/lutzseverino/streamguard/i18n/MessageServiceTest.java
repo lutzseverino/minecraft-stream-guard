@@ -45,15 +45,15 @@ final class MessageServiceTest {
     assertEquals("custom", messages.legacy("ca_ES", "stream.link.taken", Map.of()));
     assertTrue(
         messages
-            .page("ca_ES", Outcome.INVALID, Map.of("provider", "Twitch"))
-            .contains("L'enllaç ha caducat. Escriu /stream link twitch"));
+            .chatResult("ca_ES", Outcome.INVALID, Map.of("provider", "Twitch"))
+            .contains("L'enllaç ha caducat. Escriu"));
     assertTrue(
         messages
-            .page(
+            .chatResult(
                 "en_US",
                 Outcome.LINKED,
                 Map.of("provider", "YouTube", "account", "<red>Title</red>"))
-            .contains("Your YouTube account <red>Title</red>"));
+            .contains("<red>Title</red>"));
     assertTrue(
         messages.renderPlainDefault("stream.link.start", Map.of()).contains("Abre este enlace"));
     for (var language : List.of("ca_ES", "es_ES", "en_US")) {
@@ -61,7 +61,7 @@ final class MessageServiceTest {
         if (result != Outcome.LINKED)
           assertTrue(
               messages
-                  .page(language, result, Map.of("provider", "YouTube"))
+                  .chatResult(language, result, Map.of("provider", "YouTube"))
                   .contains("/stream link youtube"));
       }
     }
@@ -90,12 +90,13 @@ final class MessageServiceTest {
     MessageService.bundled(locale)
         .forEach(
             (key, value) -> {
-              if (key.startsWith("stream.link.")
-                  && !List.of(
-                          "stream.link.saved",
-                          "stream.link.invalid-platform",
-                          "stream.link.unsupported-platform")
-                      .contains(key)) {
+              if (key.startsWith("web.")
+                  || key.startsWith("stream.link.")
+                      && !List.of(
+                              "stream.link.saved",
+                              "stream.link.invalid-platform",
+                              "stream.link.unsupported-platform")
+                          .contains(key)) {
                 keys.put(
                     key, variable.matcher(value).results().map(r -> r.group()).sorted().toList());
               }

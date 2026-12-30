@@ -151,15 +151,14 @@ public final class MessageService {
     return legacyText.serialize(render(locale, key, values));
   }
 
-  public String page(String locale, Outcome outcome, Map<String, String> values) {
-    return plainText.serialize(result(locale, outcome, values));
+  public String page(String locale, String key, Map<String, String> values) {
+    // Web copy is plain text. Insert the player last so names stay literal.
+    return lookup(normalize(locale), "web." + key)
+        .replace("{provider}", values.getOrDefault("provider", ""))
+        .replace("{player}", values.getOrDefault("player", ""));
   }
 
   public String chatResult(String locale, Outcome outcome, Map<String, String> values) {
-    return legacyText.serialize(result(locale, outcome, values));
-  }
-
-  private Component result(String locale, Outcome outcome, Map<String, String> values) {
     String key =
         switch (outcome) {
           case LINKED -> "verified";
@@ -177,7 +176,7 @@ public final class MessageService {
       message =
           message.append(Component.space()).append(render(locale, "stream.link.retry", fields));
     }
-    return message;
+    return legacyText.serialize(message);
   }
 
   private String replacePlaceholder(String template, Map.Entry<String, String> placeholder) {

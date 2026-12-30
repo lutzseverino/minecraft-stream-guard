@@ -7,9 +7,9 @@ Unverified players can be allowed to move, chat, and use safe commands, or they 
 command-limited, or kicked. World-affecting actions are configured separately, so each server can
 choose how strict the live requirement should be.
 
-StreamGuard checks whether a public channel is live; it does not prove that the Minecraft player
-owns it. Self-service linking is an honor system unless your administrators verify ownership
-separately.
+By default, StreamGuard checks whether a public channel is live and trusts players to name
+their own channel. Servers can enable ownership verification to have players confirm their
+Minecraft name before approving access through Twitch or Google.
 
 ## Server Target
 

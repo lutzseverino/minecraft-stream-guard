@@ -331,11 +331,27 @@ class AccountRuntimeTest {
   }
 
   private HttpRequest callback() throws Exception {
-    var start =
+    var confirmation =
         browser.send(
             request(url.substring("https://example.test".length())).build(),
             HttpResponse.BodyHandlers.ofString());
-    assertEquals(302, start.statusCode());
+    assertEquals(200, confirmation.statusCode());
+    assertTrue(
+        confirmation
+            .body()
+            .contains("Vincularàs el teu compte de Twitch al jugador de Minecraft owner."));
+    String proof = confirmation.body().split("name=\"proof\" value=\"")[1].split("\"")[0];
+    var start =
+        browser.send(
+            request("/oauth/twitch/start")
+                .header(
+                    "Cookie",
+                    confirmation.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0])
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("proof=" + proof))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(303, start.statusCode());
     String state = start.headers().firstValue("Location").orElseThrow();
     String cookie = start.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
     return request("/oauth/twitch/callback?state=" + state + "&code=proof")
@@ -397,9 +413,13 @@ class AccountRuntimeTest {
     var previous = callback();
     runPlayer(owner, "link", "twitch");
     assertTrue(
-        browser.send(previous, HttpResponse.BodyHandlers.ofString()).body().contains("expired"));
+        browser
+            .send(previous, HttpResponse.BodyHandlers.ofString())
+            .body()
+            .contains("This link is invalid."));
     assertTrue(runtime.ledger.eligible(owner).isEmpty());
-    assertTrue(finish().contains("Fet!"));
+    assertTrue(
+        finish().contains("S&#39;ha vinculat el compte de Twitch al jugador de Minecraft owner."));
   }
 
   @Test
@@ -418,7 +438,8 @@ class AccountRuntimeTest {
     assertTrue(url.startsWith("https://example.test/oauth/twitch/start?attempt="));
     said("Obre aquest enllaç");
     assertTrue(runtime.ledger.eligible(owner).isEmpty());
-    assertTrue(finish().contains("Fet! El teu compte de Twitch &lt;red&gt;Title&lt;/red&gt;"));
+    assertTrue(
+        finish().contains("S&#39;ha vinculat el compte de Twitch al jugador de Minecraft owner."));
     assertEquals(account, runtime.ledger.eligible(owner).get(0).id());
     assertEquals(GateState.NOT_LIVE, access.gateState(owner, "owner", false));
     assertTrue(chat.isEmpty());
@@ -428,7 +449,10 @@ class AccountRuntimeTest {
     runPlayer(owner, "status");
     said("El teu compte verificat");
     runPlayer(guest, "link", "twitch");
-    assertTrue(finish().contains("altre jugador"));
+    assertTrue(
+        finish()
+            .contains(
+                "No s&#39;ha pogut vincular el compte de Twitch al jugador de Minecraft owner."));
     main.remove(0).run();
     said("altre jugador");
     loggedIn = false;
@@ -531,8 +555,14 @@ class AccountRuntimeTest {
   void failedSaveAndNotificationRaces() throws Exception {
     runtime.ledger.close();
     runPlayer(owner, "link", "twitch");
-    assertTrue(finish().contains("No hem pogut desar"));
-    var result = new OAuthLinking.Result("en_US", OAuthLinking.Outcome.LINKED, TWITCH, "channel");
+    assertTrue(
+        finish()
+            .contains(
+                "No s&#39;ha pogut vincular el compte de Twitch al jugador de Minecraft owner."));
+    main.remove(0).run();
+    said("No hem pogut desar");
+    var result =
+        new OAuthLinking.Result("en_US", OAuthLinking.Outcome.LINKED, TWITCH, "channel", "owner");
     BukkitAccounts.notifications(
             messages,
             Runnable::run,
