@@ -141,8 +141,7 @@ final class OAuthLinkingTest {
             () -> sessions.remove(player),
             () -> sessions.put(player, "next"),
             () -> linking.invalidate(player),
-            () -> create(TWITCH),
-            () -> create(YOUTUBE))) {
+            () -> create(TWITCH))) {
       sessions.put(player, "first");
       String token = create(TWITCH);
       invalidate.run();
@@ -153,6 +152,43 @@ final class OAuthLinkingTest {
       assertEquals(Outcome.INVALID, finish(start).outcome());
     }
     assertTrue(commits.isEmpty());
+  }
+
+  @Test
+  void replacingYouTubeLeavesTwitchUsableBeforeAndAfterConfirmation() {
+    String twitch = create(TWITCH);
+    String youtube = create(YOUTUBE);
+    Start start = confirm(twitch);
+    String replacement = create(YOUTUBE);
+    assertTrue(linking.start(YOUTUBE, youtube).isEmpty());
+    assertEquals(Outcome.LINKED, finish(start).outcome());
+    assertTrue(linking.start(YOUTUBE, replacement).isPresent());
+  }
+
+  @Test
+  void logoutOrSessionChangeEndsBothProviders() {
+    for (Runnable invalidate :
+        List.<Runnable>of(
+            () -> sessions.remove(player),
+            () -> sessions.put(player, "next"),
+            () -> linking.invalidate(player))) {
+      sessions.put(player, "first");
+      Start twitch = confirm(create(TWITCH));
+      String youtube = create(YOUTUBE);
+      invalidate.run();
+      assertTrue(linking.start(YOUTUBE, youtube).isEmpty());
+      assertEquals(Outcome.INVALID, finish(twitch).outcome());
+    }
+    assertTrue(commits.isEmpty());
+  }
+
+  @Test
+  void aStaleLinkCannotEndAnAttemptFromTheNextLogin() {
+    String stale = create(YOUTUBE);
+    sessions.put(player, "next");
+    String fresh = create(TWITCH);
+    assertTrue(linking.start(YOUTUBE, stale).isEmpty());
+    assertEquals(Outcome.LINKED, finish(confirm(fresh)).outcome());
   }
 
   @Test

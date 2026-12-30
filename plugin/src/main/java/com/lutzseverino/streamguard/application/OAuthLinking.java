@@ -87,7 +87,7 @@ public final class OAuthLinking {
   private final Map<StreamProviderId, OAuthProvider> providers;
   private final String defaultLocale;
   // All indexes share this service's monitor. Only current retains an in-flight exchange.
-  private final Map<UUID, Attempt> current = new HashMap<>();
+  private final Map<PlayerProvider, Attempt> current = new HashMap<>();
   private final Map<String, Attempt> pending = new HashMap<>();
   private final Map<String, Attempt> forms = new HashMap<>();
 
@@ -113,6 +113,7 @@ public final class OAuthLinking {
     }
     Optional<String> session = sessions.current(player);
     if (session.isEmpty()) {
+      invalidate(player);
       return Optional.empty();
     }
     Instant now = clock.instant();
@@ -120,13 +121,14 @@ public final class OAuthLinking {
         .values()
         .removeIf(
             attempt -> {
-              if (now.isBefore(attempt.deadline)) {
+              boolean previousLogin =
+                  player.equals(attempt.player) && !session.get().equals(attempt.session);
+              if (!previousLogin && now.isBefore(attempt.deadline)) {
                 return false;
               }
               discard(attempt);
               return true;
             });
-    invalidate(player);
     Attempt attempt =
         new Attempt(
             player,
@@ -136,7 +138,9 @@ public final class OAuthLinking {
             session.get(),
             now.plusSeconds(LIFETIME_SECONDS),
             randomKey(16));
-    current.put(player, attempt);
+    PlayerProvider key = attempt.playerProvider();
+    invalidate(key);
+    current.put(key, attempt);
     pending.put(attempt.key, attempt);
     return Optional.of(attempt.key);
   }
@@ -149,7 +153,13 @@ public final class OAuthLinking {
   }
 
   public synchronized void invalidate(UUID player) {
-    Attempt removed = current.remove(player);
+    for (StreamProviderId provider : providers.keySet()) {
+      invalidate(new PlayerProvider(player, provider));
+    }
+  }
+
+  private void invalidate(PlayerProvider key) {
+    Attempt removed = current.remove(key);
     if (removed != null) {
       discard(removed);
     }
@@ -274,12 +284,16 @@ public final class OAuthLinking {
   }
 
   private boolean live(Attempt attempt) {
-    if (current.get(attempt.player) != attempt) {
+    PlayerProvider key = attempt.playerProvider();
+    if (current.get(key) != attempt) {
       return false;
     }
-    if (sessions.current(attempt.player).filter(attempt.session::equals).isEmpty()
-        || !clock.instant().isBefore(attempt.deadline)) {
+    if (sessions.current(attempt.player).filter(attempt.session::equals).isEmpty()) {
       invalidate(attempt.player);
+      return false;
+    }
+    if (!clock.instant().isBefore(attempt.deadline)) {
+      invalidate(key);
       return false;
     }
     return true;
@@ -290,7 +304,7 @@ public final class OAuthLinking {
   }
 
   private synchronized Result complete(Attempt attempt, Result result) {
-    current.remove(attempt.player, attempt);
+    current.remove(attempt.playerProvider(), attempt);
     if (!stopped) {
       listener.completed(attempt.player, result);
     }
@@ -315,6 +329,8 @@ public final class OAuthLinking {
     }
   }
 
+  private record PlayerProvider(UUID player, StreamProviderId provider) {}
+
   private static final class Attempt {
     final UUID player;
     final String name;
@@ -326,6 +342,10 @@ public final class OAuthLinking {
     String key;
     String browserKey;
     String verifier;
+
+    PlayerProvider playerProvider() {
+      return new PlayerProvider(player, provider);
+    }
 
     int remaining(Instant now) {
       // A backward clock adjustment must never grant more than ten minutes at either step.

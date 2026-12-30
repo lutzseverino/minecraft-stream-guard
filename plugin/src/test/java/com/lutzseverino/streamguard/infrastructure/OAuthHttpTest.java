@@ -21,6 +21,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.HttpCookie;
 import java.net.InetSocketAddress;
 import java.net.SocketException;
 import java.net.URI;
@@ -342,9 +343,14 @@ final class OAuthHttpTest {
     return redirect;
   }
 
+  private String cookieName(StreamProviderId id) {
+    return settings.cookieName() + "-" + id.value();
+  }
+
   private String cookie(HttpResponse<?> response) {
     String value = header(response, "Set-Cookie");
-    assertTrue(value.startsWith(settings.cookieName() + "="));
+    var provider = new StreamProviderId(response.request().uri().getPath().split("/")[2]);
+    assertTrue(value.startsWith(cookieName(provider) + "="));
     assertTrue(value.split(";")[0].split("=")[1].matches("[a-zA-Z0-9_-]{22}"));
     assertTrue(value.matches(".*; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=[0-9]+"));
     assertFalse(value.contains("Domain"));
@@ -376,7 +382,7 @@ final class OAuthHttpTest {
             cookie,
             200);
     assertEquals(
-        settings.cookieName() + "=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+        cookieName(id) + "=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
         header(response, "Set-Cookie"));
     assertTrue(header(response, "Content-Type").startsWith("text/html"));
     String page = response.body();
@@ -543,6 +549,122 @@ final class OAuthHttpTest {
     return callback(id, state(start), cookie(start), "code=private-code");
   }
 
+  private final class Browser {
+    private final Map<String, String> cookies = new HashMap<>();
+
+    private String cookieHeader() {
+      return cookies.isEmpty() ? null : String.join("; ", cookies.values());
+    }
+
+    private HttpResponse<String> receive(HttpResponse<String> response) {
+      for (String value : response.headers().allValues("Set-Cookie")) {
+        HttpCookie cookie = HttpCookie.parse(value).get(0);
+        String name = cookie.getName();
+        if (cookie.getMaxAge() == 0) cookies.remove(name);
+        else cookies.put(name, name + "=" + cookie.getValue());
+      }
+      return response;
+    }
+
+    HttpResponse<String> get(String path, int status) throws Exception {
+      return receive(send("GET", path, cookieHeader(), status));
+    }
+
+    String open(String url) throws Exception {
+      return proof(get(url, 200));
+    }
+
+    String proceed(StreamProviderId id, String proof) throws Exception {
+      return state(
+          receive(check(post(startPath(id), cookieHeader(), FORM_TYPE, "proof=" + proof), 303)));
+    }
+
+    String callback(StreamProviderId id, String state, String result) throws Exception {
+      identity =
+          id.equals(TWITCH)
+              ? "{\"client_id\":\"tw\",\"user_id\":\"123\",\"login\":\"streamer\"}"
+              : "{\"items\":[{\"id\":\"UC123\",\"snippet\":{\"title\":\"Streamer\"}}]}";
+      String path = "/oauth/" + id.value() + "/callback?state=" + state + "&" + result;
+      return get(path, 200).body();
+    }
+
+    void finish(StreamProviderId id, String state) throws Exception {
+      assertTrue(callback(id, state, "code=private-code").contains(success(id)));
+      assertEquals(
+          PLAYER
+              + "/player/"
+              + id.value()
+              + "/"
+              + (id.equals(TWITCH) ? "123/streamer" : "UC123/Streamer"),
+          linked);
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "twitch,youtube,false",
+    "youtube,twitch,false",
+    "twitch,youtube,true",
+    "youtube,twitch,true"
+  })
+  void bothTabsCanContinueBeforeEitherCallback(
+      StreamProviderId first, StreamProviderId second, boolean reverseCallbacks) throws Exception {
+    mount();
+    var tabs = new Browser();
+    String firstLink = link(first);
+    String secondLink = link(second);
+    String firstProof = tabs.open(firstLink);
+    String secondProof = tabs.open(secondLink);
+    String firstState = tabs.proceed(first, firstProof);
+    String secondState = tabs.proceed(second, secondProof);
+    if (reverseCallbacks) {
+      tabs.finish(second, secondState);
+      tabs.finish(first, firstState);
+    } else {
+      tabs.finish(first, firstState);
+      tabs.finish(second, secondState);
+    }
+    assertEquals(List.of(Outcome.LINKED, Outcome.LINKED), outcomes);
+    assertTrue(tabs.cookies.isEmpty());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "twitch,youtube,code=private-code,LINKED",
+    "youtube,twitch,code=private-code,LINKED",
+    "twitch,youtube,error=access_denied,CANCELLED",
+    "youtube,twitch,error=server_error,PROVIDER_FAILURE",
+    "twitch,youtube,code=,INVALID"
+  })
+  void oneCallbackLeavesTheOtherConfirmationAndCallbackUsable(
+      StreamProviderId first, StreamProviderId second, String result, Outcome expected)
+      throws Exception {
+    mount();
+    var tabs = new Browser();
+    String firstLink = link(first);
+    String secondLink = link(second);
+    String firstProof = tabs.open(firstLink);
+    String secondProof = tabs.open(secondLink);
+    tabs.callback(first, tabs.proceed(first, firstProof), result);
+    assertEquals(List.of(expected), outcomes);
+    tabs.finish(second, tabs.proceed(second, secondProof));
+    assertEquals(List.of(expected, Outcome.LINKED), outcomes);
+    assertTrue(tabs.cookies.isEmpty());
+  }
+
+  @Test
+  void reachingOneDeadlineLeavesTheYoungerTabUsable() throws Exception {
+    mount();
+    var tabs = new Browser();
+    String twitch = link(TWITCH);
+    now = now.plusSeconds(60);
+    String youtube = tabs.open(link(YOUTUBE));
+    now = now.plusSeconds(540);
+    tabs.get(twitch, 400);
+    tabs.finish(YOUTUBE, tabs.proceed(YOUTUBE, youtube));
+    assertEquals(List.of(Outcome.LINKED), outcomes);
+  }
+
   @Test
   void onlyExactRoutesAndMethodsAreServed() throws Exception {
     mount();
@@ -587,10 +709,13 @@ final class OAuthHttpTest {
       send("GET", link + "&redirect=https://bad.test", null, 400);
       send("GET", path + "?attempt=", null, 400);
       check(post(startPath(other), cookie, FORM_TYPE, body), 400);
+      String renamed = cookieName(other) + "=" + cookie.split("=")[1];
+      check(post(startPath(other), renamed, FORM_TYPE, body), 400);
+      check(post(path, renamed, FORM_TYPE, body), 400);
       check(post(path, null, FORM_TYPE, body), 400);
       check(post(path, cookie(forwarded), FORM_TYPE, body), 400);
       check(post(path, cookie + "; " + cookie, FORM_TYPE, body), 400);
-      check(post(path, cookie + "; " + settings.cookieName() + " =other", FORM_TYPE, body), 400);
+      check(post(path, cookie + "; " + cookieName(id) + " =other", FORM_TYPE, body), 400);
       check(post(link, cookie, FORM_TYPE, body), 400);
       for (String type :
           new String[] {null, "text/plain", FORM_TYPE + "; other=x", FORM_TYPE + "; charset="}) {
@@ -762,14 +887,17 @@ final class OAuthHttpTest {
       var mixed = start(id);
       untrusted(finish(other, mixed));
       untrusted(finish(id, mixed));
+      var issuedForId = start(id);
+      String renamed = cookieName(other) + "=" + cookie(issuedForId).split("=")[1];
+      untrusted(callback(other, state(issuedForId), renamed, "code=private-code"));
+      untrusted(finish(id, issuedForId));
       String otherAttempt = linking.create(UUID.randomUUID(), "player", id, "es_ES").orElseThrow();
       var first = start(id);
       untrusted(
           callback(
               id, state(first), cookie(first), "attempt=" + otherAttempt + "&code=private-code"));
       var otherBrowser = send("GET", startPath(id) + "?attempt=" + otherAttempt, null, 200);
-      for (String bad :
-          new String[] {null, settings.cookieName() + "=wrong", cookie(otherBrowser)}) {
+      for (String bad : new String[] {null, cookieName(id) + "=wrong", cookie(otherBrowser)}) {
         var issued = start(id);
         untrusted(callback(id, state(issued), bad, "code=private-code"));
         untrusted(finish(id, issued));
@@ -911,7 +1039,7 @@ final class OAuthHttpTest {
             () -> session = null,
             () -> now = now.plusSeconds(600),
             () -> session = "second",
-            () -> linking.create(PLAYER, "player", YOUTUBE, "es_ES"))) {
+            () -> linking.create(PLAYER, "player", id, "es_ES"))) {
       session = "first";
       events.clear();
       duringLookup = invalidate;

@@ -78,7 +78,7 @@ bodies, and cookies out of logs at every layer. Disable caching for these
 routes. The live feed can stay disabled.
 
 Set the following in `config.yml`, using your own enrollment path and a
-unique cookie name beginning with `__Host-`.
+unique cookie base name beginning with `__Host-`.
 
 ```yaml
 oauth:
@@ -103,10 +103,13 @@ log and reload again. Existing public nominations no longer qualify.
    Google (for YouTube). Check the player name and provider on the result page.
    If linking fails, check Minecraft chat for details.
 
-Finish within ten minutes of the in-game command. Opening the page or
-selecting **Continue** does not restart the timer. Logging out, leaving,
-starting another attempt or reloading ends the attempt. Run the command
-again for a new link.
+You can open Twitch and YouTube links in the same browser and finish in
+either order. A new link replaces only the previous link for that provider.
+Logging out, leaving or reloading ends both attempts.
+
+Finish each link within ten minutes of its command. Opening the page or
+selecting **Continue** does not restart the timer. Run the command again
+for a new link.
 
 StreamGuard requests revocation of the user token after linking and never
 keeps it. A failed revocation logs a warning. A successful link triggers a
