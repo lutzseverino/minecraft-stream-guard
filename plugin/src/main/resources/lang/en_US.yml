@@ -76,3 +76,13 @@ admin:
 system:
   reloaded: "<dark_gray>[<green>+</green>]</dark_gray> <white>StreamGuard reloaded.</white>"
   no-permission: "<dark_gray>[<red>-</red>]</dark_gray> <white>You do not have permission.</white>"
+
+web:
+  confirmation: "You're about to link your {provider} account to Minecraft player {player}."
+  warning: "Continue only if this is you. Otherwise, close this page."
+  continue: "Continue"
+  result:
+    success: "The {provider} account is now linked to Minecraft player {player}."
+    cancelled: "Linking {provider} to Minecraft player {player} was cancelled."
+    failure: "Could not link the {provider} account to Minecraft player {player}."
+  untrusted: "This link is invalid. Request a new one in Minecraft."

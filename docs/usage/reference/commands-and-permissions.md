@@ -4,7 +4,8 @@
 
 Player commands can only be run by a player. In
 [ownership mode](../how-to/verify-account-ownership.md), setup and link
-start OAuth. Any supplied channel argument is ignored. Status lists the
+send a private link. Confirm your Minecraft name before approving access
+on Twitch or Google. Any supplied channel argument is ignored. Status lists the
 player’s verified accounts and distinguishes shares.
 
 | Command | Purpose |

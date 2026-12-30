@@ -6,15 +6,18 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 public final class OAuthLinking {
-  public static final int LIFETIME_SECONDS = 600;
+  private static final int LIFETIME_SECONDS = 600;
+  private static final int MAX_PROOFS = 8;
 
   public interface Sessions {
     /** A fresh opaque identity for every login, absent once authentication expires. */
@@ -29,10 +32,6 @@ public final class OAuthLinking {
 
   public interface Listener {
     void completed(UUID player, Result result);
-  }
-
-  public interface Text {
-    String render(String locale, Outcome outcome, Map<String, String> placeholders);
   }
 
   public enum Commit {
@@ -51,9 +50,27 @@ public final class OAuthLinking {
     FAILED
   }
 
-  public record Result(String locale, Outcome outcome, StreamProviderId provider, String account) {}
+  public record Result(
+      String locale,
+      Outcome outcome,
+      StreamProviderId provider,
+      String account,
+      String playerName) {
+    @Override
+    public String toString() {
+      return "OAuth result [" + outcome + "]";
+    }
+  }
 
-  public record Start(String authorization, String browserKey, Result failure) {
+  public record Confirmation(
+      String locale, String playerName, String proof, String browserKey, int seconds) {
+    @Override
+    public String toString() {
+      return "OAuth confirmation [redacted]";
+    }
+  }
+
+  public record Start(String authorization, String browserKey, int seconds) {
     @Override
     public String toString() {
       return "OAuth start [redacted]";
@@ -69,9 +86,10 @@ public final class OAuthLinking {
   private final Listener listener;
   private final Map<StreamProviderId, OAuthProvider> providers;
   private final String defaultLocale;
-  // Both indexes share this service's monitor. Only current retains an in-flight exchange.
+  // All indexes share this service's monitor. Only current retains an in-flight exchange.
   private final Map<UUID, Attempt> current = new HashMap<>();
   private final Map<String, Attempt> pending = new HashMap<>();
+  private final Map<String, Attempt> forms = new HashMap<>();
 
   public OAuthLinking(
       Clock clock,
@@ -105,7 +123,7 @@ public final class OAuthLinking {
               if (now.isBefore(attempt.deadline)) {
                 return false;
               }
-              pending.remove(attempt.key);
+              discard(attempt);
               return true;
             });
     invalidate(player);
@@ -127,42 +145,75 @@ public final class OAuthLinking {
     stopped = true;
     current.clear();
     pending.clear();
+    forms.clear();
   }
 
   public synchronized void invalidate(UUID player) {
     Attempt removed = current.remove(player);
     if (removed != null) {
-      pending.remove(removed.key);
+      discard(removed);
     }
   }
 
-  public synchronized Start start(StreamProviderId provider, String token) {
+  public String defaultLocale() {
+    return defaultLocale;
+  }
+
+  private void discard(Attempt attempt) {
+    pending.remove(attempt.key);
+    attempt.proofs.keySet().forEach(forms::remove);
+    attempt.proofs.clear();
+  }
+
+  public synchronized Optional<Confirmation> start(StreamProviderId provider, String token) {
     Attempt attempt = pending.get(token);
-    if (attempt == null || attempt.verifier != null) {
-      return new Start(null, null, unknown(provider));
+    if (attempt == null
+        || attempt.verifier != null
+        || !provider.equals(attempt.provider)
+        || !live(attempt)) {
+      return Optional.empty();
     }
-    if (!provider.equals(attempt.provider) || !live(attempt)) {
-      return new Start(null, null, complete(attempt, attempt.result(Outcome.INVALID)));
+    if (attempt.proofs.size() == MAX_PROOFS) {
+      String oldest = attempt.proofs.keySet().iterator().next();
+      attempt.proofs.remove(oldest);
+      forms.remove(oldest);
     }
-    pending.remove(token);
+    String proof = randomKey(16);
+    String secret = randomKey(16);
+    attempt.proofs.put(proof, secret);
+    forms.put(proof, attempt);
+    return Optional.of(
+        new Confirmation(
+            attempt.locale, attempt.name, proof, secret, attempt.remaining(clock.instant())));
+  }
+
+  public synchronized Optional<Start> confirm(
+      StreamProviderId provider, String proof, String browserKey) {
+    Attempt attempt = forms.get(proof);
+    if (attempt == null
+        || attempt.verifier != null
+        || !provider.equals(attempt.provider)
+        || browserKey == null
+        || !MessageDigest.isEqual(bytes(attempt.proofs.get(proof)), bytes(browserKey))
+        || !live(attempt)) {
+      return Optional.empty();
+    }
+    // Claim every open form before issuing the independent callback credentials.
+    discard(attempt);
     attempt.key = randomKey(16);
-    // A copy of the state in the authorization URL cannot stand in for the browser secret.
     attempt.browserKey = randomKey(16);
     attempt.verifier = randomKey(32);
-    // Honor both deadlines, including when the wall clock moved backwards before redemption.
-    Instant stateDeadline = clock.instant().plusSeconds(LIFETIME_SECONDS);
-    if (stateDeadline.isBefore(attempt.deadline)) {
-      attempt.deadline = stateDeadline;
-    }
     pending.put(attempt.key, attempt);
     String authorization =
         providers.get(provider).authorize(attempt.key, challenge(attempt.verifier));
-    return new Start(authorization, attempt.browserKey, null);
+    return Optional.of(
+        new Start(authorization, attempt.browserKey, attempt.remaining(clock.instant())));
   }
 
   public Result callback(
       StreamProviderId provider, String state, String browserKey, String code, String error) {
     Attempt attempt;
+    String verifier;
     synchronized (this) {
       attempt = pending.get(state);
       if (attempt == null || attempt.verifier == null) {
@@ -173,20 +224,23 @@ public final class OAuthLinking {
       if (!provider.equals(attempt.provider)
           || browserKey == null
           || !MessageDigest.isEqual(bytes(attempt.browserKey), bytes(browserKey))
-          || !live(attempt)) {
-        return complete(attempt, attempt.result(Outcome.INVALID));
+          || !live(attempt)
+          || ((error == null || error.isBlank()) && (code == null || code.isBlank()))) {
+        complete(attempt, attempt.result(Outcome.INVALID));
+        return unknown(provider);
       }
       if (error != null) {
         Outcome outcome =
             "access_denied".equals(error) ? Outcome.CANCELLED : Outcome.PROVIDER_FAILURE;
         return complete(attempt, attempt.result(outcome));
       }
-      if (code == null || code.isBlank()) {
-        return complete(attempt, attempt.result(Outcome.INVALID));
-      }
+      verifier = attempt.verifier;
+      attempt.verifier = null;
+      attempt.browserKey = null;
+      attempt.key = null;
     }
     Result result;
-    try (OAuthProvider.Grant grant = providers.get(provider).exchange(code, attempt.verifier)) {
+    try (OAuthProvider.Grant grant = providers.get(provider).exchange(code, verifier)) {
       result = commit(attempt, grant.account());
     } catch (RuntimeException failure) {
       result = attempt.result(Outcome.PROVIDER_FAILURE);
@@ -212,25 +266,31 @@ public final class OAuthLinking {
             case TAKEN -> Outcome.TAKEN;
             case FAILED -> Outcome.FAILED;
           };
-      return new Result(attempt.locale, outcome, attempt.provider, account.displayName());
+      return new Result(
+          attempt.locale, outcome, attempt.provider, account.displayName(), attempt.name);
     } catch (Exception failure) {
       return attempt.result(Outcome.FAILED);
     }
   }
 
   private boolean live(Attempt attempt) {
-    return current.get(attempt.player) == attempt
-        && sessions.current(attempt.player).filter(attempt.session::equals).isPresent()
-        && clock.instant().isBefore(attempt.deadline);
+    if (current.get(attempt.player) != attempt) {
+      return false;
+    }
+    if (sessions.current(attempt.player).filter(attempt.session::equals).isEmpty()
+        || !clock.instant().isBefore(attempt.deadline)) {
+      invalidate(attempt.player);
+      return false;
+    }
+    return true;
   }
 
   private Result unknown(StreamProviderId provider) {
-    return new Result(defaultLocale, Outcome.INVALID, provider, "");
+    return new Result(defaultLocale, Outcome.INVALID, provider, "", null);
   }
 
   private synchronized Result complete(Attempt attempt, Result result) {
     current.remove(attempt.player, attempt);
-    pending.remove(attempt.key);
     if (!stopped) {
       listener.completed(attempt.player, result);
     }
@@ -261,13 +321,23 @@ public final class OAuthLinking {
     final StreamProviderId provider;
     final String locale;
     final String session;
+    final Map<String, String> proofs = new LinkedHashMap<>();
     Instant deadline;
     String key;
     String browserKey;
     String verifier;
 
+    int remaining(Instant now) {
+      // A backward clock adjustment must never grant more than ten minutes at either step.
+      Instant limit = now.plusSeconds(LIFETIME_SECONDS);
+      if (limit.isBefore(deadline)) {
+        deadline = limit;
+      }
+      return (int) Math.max(0, Duration.between(now, deadline).toSeconds());
+    }
+
     Result result(Outcome outcome) {
-      return new Result(locale, outcome, provider, "");
+      return new Result(locale, outcome, provider, "", name);
     }
 
     Attempt(

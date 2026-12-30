@@ -87,6 +87,13 @@ final class OAuthLinkingTest {
     return linking.create(player, "player", id, "es_ES").orElseThrow();
   }
 
+  private Start confirm(String token) {
+    var page = linking.start(TWITCH, token).orElseThrow();
+    assertFalse(page.toString().contains(page.proof()));
+    assertFalse(page.toString().contains(page.browserKey()));
+    return linking.confirm(TWITCH, page.proof(), page.browserKey()).orElseThrow();
+  }
+
   private Result finish(Start start) {
     return linking.callback(TWITCH, start.authorization(), start.browserKey(), "code", null);
   }
@@ -97,12 +104,12 @@ final class OAuthLinkingTest {
     assertTrue(linking.create(player, "player", StreamProviderId.MANUAL, "en_US").isEmpty());
     String attempt = create(TWITCH);
     assertTrue(attempt.matches("[a-zA-Z0-9_-]{22}"));
-    assertEquals("default", service().start(TWITCH, attempt).failure().locale());
-    Start start = linking.start(TWITCH, attempt);
+    assertTrue(service().start(TWITCH, attempt).isEmpty());
+    Start start = confirm(attempt);
     assertTrue(start.authorization().matches("[a-zA-Z0-9_-]{22}"));
     assertFalse(start.toString().contains(start.browserKey()));
     assertFalse(start.toString().contains(start.authorization()));
-    assertEquals(Outcome.INVALID, linking.start(TWITCH, attempt).failure().outcome());
+    assertTrue(linking.start(TWITCH, attempt).isEmpty());
     assertEquals(Outcome.LINKED, finish(start).outcome());
     assertEquals(Outcome.INVALID, finish(start).outcome());
     assertEquals(List.of(player), commits);
@@ -113,18 +120,18 @@ final class OAuthLinkingTest {
   void deadlineIsExclusiveAndStartCannotExtendIt() {
     String attempt = create(TWITCH);
     now = now.plusSeconds(600);
-    assertEquals(Outcome.INVALID, linking.start(TWITCH, attempt).failure().outcome());
+    assertTrue(linking.start(TWITCH, attempt).isEmpty());
     attempt = create(TWITCH);
     now = now.plusSeconds(599);
-    Start start = linking.start(TWITCH, attempt);
+    Start start = confirm(attempt);
     now = now.plusSeconds(1);
     Result stale = finish(start);
-    assertEquals("es_ES", stale.locale());
+    assertEquals("default", stale.locale());
     assertEquals(Outcome.INVALID, stale.outcome());
     assertTrue(commits.isEmpty());
     attempt = create(TWITCH);
     now = now.plusSeconds(600).minusNanos(1);
-    assertEquals(Outcome.LINKED, finish(linking.start(TWITCH, attempt)).outcome());
+    assertEquals(Outcome.LINKED, finish(confirm(attempt)).outcome());
   }
 
   @Test
@@ -139,9 +146,9 @@ final class OAuthLinkingTest {
       sessions.put(player, "first");
       String token = create(TWITCH);
       invalidate.run();
-      assertEquals(Outcome.INVALID, linking.start(TWITCH, token).failure().outcome());
+      assertTrue(linking.start(TWITCH, token).isEmpty());
       sessions.put(player, "first");
-      Start start = linking.start(TWITCH, create(TWITCH));
+      Start start = confirm(create(TWITCH));
       invalidate.run();
       assertEquals(Outcome.INVALID, finish(start).outcome());
     }
@@ -151,7 +158,7 @@ final class OAuthLinkingTest {
   @Test
   void shutdownDuringExchangeRejectsLateCommitsAndNewAttempts() {
     duringLookup = linking::shutdown;
-    assertEquals(Outcome.INVALID, finish(linking.start(TWITCH, create(TWITCH))).outcome());
+    assertEquals(Outcome.INVALID, finish(confirm(create(TWITCH))).outcome());
     assertTrue(commits.isEmpty());
     assertTrue(linking.create(player, "player", TWITCH, "es_ES").isEmpty());
     assertEquals(1, revoked);
@@ -160,7 +167,7 @@ final class OAuthLinkingTest {
   @Test
   void expiryWhileProviderIsAnsweringCannotCommit() {
     duringLookup = () -> now = now.plusSeconds(600);
-    assertEquals(Outcome.INVALID, finish(linking.start(TWITCH, create(TWITCH))).outcome());
+    assertEquals(Outcome.INVALID, finish(confirm(create(TWITCH))).outcome());
     assertTrue(commits.isEmpty());
     assertEquals(1, revoked);
     assertEquals(List.of(Outcome.INVALID), outcomes);
@@ -170,7 +177,7 @@ final class OAuthLinkingTest {
   void stateHasItsOwnDeadlineEvenWhenClockMovesBackBeforeStart() {
     String attempt = create(TWITCH);
     now = now.minusSeconds(1);
-    Start start = linking.start(TWITCH, attempt);
+    Start start = confirm(attempt);
     now = now.plusSeconds(600);
     assertEquals(Outcome.INVALID, finish(start).outcome());
     assertTrue(commits.isEmpty());

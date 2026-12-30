@@ -14,7 +14,7 @@ stream can be verified.
 1. Download `StreamGuard-1.0.0.jar` from GitHub Releases.
 2. Place it in the server's `plugins/` directory.
 3. Start the server once.
-4. Confirm that `plugins/StreamGuard/config.yml` and both language files exist.
+4. Confirm that `plugins/StreamGuard/config.yml` and all three language files exist.
 5. Stop the server before editing configuration.
 
 ## Configure a Provider
@@ -42,9 +42,10 @@ Keep credentials out of source control and server logs. See
 [configure providers](../how-to/configure-providers.md) for accepted link forms
 and request-volume controls.
 
-Provider linking proves only that the configured public channel is live. It does
-not authenticate channel ownership. Decide whether your community can use that
-honor system or whether administrators must confirm ownership out of band.
+This tutorial uses the default mode, which checks whether a public channel
+is live. To require players to confirm their Minecraft name and authorize
+access through Twitch or Google, follow
+[verify account ownership](../how-to/verify-account-ownership.md).
 
 ## Review the Game Policy
 

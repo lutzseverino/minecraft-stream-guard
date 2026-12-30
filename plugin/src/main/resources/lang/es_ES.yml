@@ -76,3 +76,13 @@ admin:
 system:
   reloaded: "<dark_gray>[<green>+</green>]</dark_gray> <white>StreamGuard recargado.</white>"
   no-permission: "<dark_gray>[<red>-</red>]</dark_gray> <white>No tienes permiso.</white>"
+
+web:
+  confirmation: "Vas a vincular tu cuenta de {provider} al jugador de Minecraft {player}."
+  warning: "Continúa solo si eres tú. Si no, cierra esta página."
+  continue: "Continuar"
+  result:
+    success: "Se ha vinculado la cuenta de {provider} al jugador de Minecraft {player}."
+    cancelled: "Se ha cancelado la vinculación de {provider} con el jugador de Minecraft {player}."
+    failure: "No se ha podido vincular la cuenta de {provider} al jugador de Minecraft {player}."
+  untrusted: "El enlace no es válido. Solicita otro en Minecraft."
