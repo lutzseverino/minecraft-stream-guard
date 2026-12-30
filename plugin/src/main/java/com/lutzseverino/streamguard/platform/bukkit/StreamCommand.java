@@ -17,6 +17,7 @@ import org.jetbrains.annotations.NotNull;
 
 public final class StreamCommand implements CommandExecutor, TabCompleter {
 
+  private final BukkitAccounts accounts;
   private final StreamService streamService;
   private final StreamProviderRegistry providerRegistry;
   private final BukkitOnboardingFlow onboardingFlow;
@@ -28,7 +29,9 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
       StreamProviderRegistry providerRegistry,
       BukkitOnboardingFlow onboardingFlow,
       BukkitStreamVerificationRunner verificationRunner,
-      MessageService messages) {
+      MessageService messages,
+      BukkitAccounts accounts) {
+    this.accounts = accounts;
     this.streamService = streamService;
     this.providerRegistry = providerRegistry;
     this.onboardingFlow = onboardingFlow;
@@ -58,6 +61,21 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
       onboardingFlow.cancel(player, true);
       return true;
     }
+    if (accounts != null
+        && ("link".equalsIgnoreCase(args[0]) || "unlink".equalsIgnoreCase(args[0]))) {
+      boolean link = "link".equalsIgnoreCase(args[0]);
+      var provider = args.length >= 2 ? StreamProviderId.parse(args[1]).orElse(null) : null;
+      if (provider == null
+          || !BukkitAccounts.PROVIDERS.contains(provider.value())
+          || (!link && args.length != 2)) {
+        accounts.usage(player, false);
+      } else if (link) {
+        accounts.start(player, provider);
+      } else {
+        accounts.unlink(player, provider);
+      }
+      return true;
+    }
     if ("link".equalsIgnoreCase(args[0]) && args.length >= 3) {
       StreamProviderId providerId = StreamProviderId.parse(args[1]).orElse(null);
       if (providerId == null || StreamProviderId.MANUAL.equals(providerId)) {
@@ -83,10 +101,22 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
       return true;
     }
     if ("verify".equalsIgnoreCase(args[0])) {
+      if (accounts != null
+          && streamService
+              .status(player.getUniqueId(), player.getName())
+              .streamLinkOptional()
+              .isEmpty()) {
+        accounts.empty(player);
+        return true;
+      }
       verificationRunner.verify(player);
       return true;
     }
-    player.sendMessage(messages.renderLegacyDefault("stream.usage", Map.of("label", label)));
+    if (accounts != null) {
+      accounts.usage(player, false);
+    } else {
+      player.sendMessage(messages.renderLegacyDefault("stream.usage", Map.of("label", label)));
+    }
     return true;
   }
 
@@ -97,18 +127,31 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
       @NotNull String alias,
       @NotNull String[] args) {
     if (args.length == 1) {
+      if (accounts != null) {
+        return List.of("status", "setup", "link", "unlink", "verify");
+      }
       return List.of("status", "setup", "link", "verify", "cancel");
     }
+    if (accounts != null && args.length == 2 && "unlink".equalsIgnoreCase(args[0])) {
+      return BukkitAccounts.PROVIDERS;
+    }
     if (args.length == 2 && "link".equalsIgnoreCase(args[0])) {
-      return providerRegistry.linkableProviderIds();
+      return accounts != null ? accounts.linkable() : providerRegistry.linkableProviderIds();
     }
     return List.of();
   }
 
   private void sendStatus(Player player, PlayerAccessRecord accessRecord) {
     if (accessRecord.streamLinkOptional().isEmpty()) {
-      player.sendMessage(messages.renderLegacyDefault("stream.unlinked", Map.of()));
+      if (accounts != null) {
+        accounts.empty(player);
+      } else {
+        player.sendMessage(messages.renderLegacyDefault("stream.unlinked", Map.of()));
+      }
       return;
+    }
+    if (accounts != null) {
+      accounts.status(player);
     }
     accessRecord
         .verificationStatusOptional()

@@ -12,10 +12,10 @@ softdepend:
 commands:
   stream:
     description: Link, set up, and inspect your stream verification status.
-    usage: /stream [setup|status|link|verify|cancel]
+    usage: /stream [setup|status|link|unlink|verify|cancel]
   streamguard:
     description: Admin tools for StreamGuard.
-    usage: /streamguard
+    usage: /streamguard [status|bypass|verify|unverify|reload|share|unlink]
 permissions:
   streamguard.admin:
     description: Full access to StreamGuard admin commands.

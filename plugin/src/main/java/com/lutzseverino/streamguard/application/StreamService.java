@@ -146,9 +146,13 @@ public final class StreamService {
     Map<UUID, Eligibility> expected = new LinkedHashMap<>();
     var links = new LinkedHashSet<StreamLink>();
     for (var target : targets) {
-      var eligibility = ledger.eligibility(target.playerId());
-      expected.put(target.playerId(), eligibility);
-      eligibility.links().keySet().forEach(id -> links.add(id.streamLink()));
+      ledger
+          .eligibility(target.playerId())
+          .ifPresent(
+              eligibility -> {
+                expected.put(target.playerId(), eligibility);
+                eligibility.links().keySet().forEach(id -> links.add(id.streamLink()));
+              });
     }
     if (!links.isEmpty()) {
       ledger.recordChecks(expected, verificationProvider.verifyAll(links));
@@ -183,6 +187,11 @@ public final class StreamService {
     }
     VerificationStatus status = VerificationStatus.unverified(clock.instant(), detail);
     repository.save(repository.getOrCreate(playerId, playerName).withVerificationStatus(status));
+  }
+
+  /** Operator lookup also covers players without a current login. */
+  public PlayerAccessRecord storedStatus(UUID playerId, String playerName) {
+    return access.storedRecord(playerId, playerName);
   }
 
   public PlayerAccessRecord status(UUID playerId, String playerName) {

@@ -21,6 +21,10 @@ public record StreamGuardSettings(
     Providers providers) {
 
   public static StreamGuardSettings load(SettingsReader reader) {
+    return load(reader, OAuth.load(reader));
+  }
+
+  public static StreamGuardSettings load(SettingsReader reader, OAuth oauth) {
     EnumSet<GuardedAction> guardedActions = EnumSet.noneOf(GuardedAction.class);
     for (GuardedAction action : GuardedAction.values()) {
       if (reader.bool("enforcement.blocked-actions." + action.configKey(), true)) {
@@ -41,7 +45,7 @@ public record StreamGuardSettings(
         Verification.load(reader),
         Onboarding.load(reader),
         Web.load(reader),
-        OAuth.load(reader),
+        oauth,
         new CommandSafety(reader.stringList("commands.safe-while-unverified")),
         new Bypass(
             reader.bool("bypass.ops-bypass-by-default", true),
@@ -230,7 +234,7 @@ public record StreamGuardSettings(
   }
 
   public record OAuth(boolean enabled, String origin, String cookieName, String enrollmentFile) {
-    private static OAuth load(SettingsReader reader) {
+    public static OAuth load(SettingsReader reader) {
       return new OAuth(
           reader.bool("oauth.enabled", false),
           reader.string("oauth.origin", ""),

@@ -19,10 +19,12 @@ import com.lutzseverino.streamguard.i18n.MessageService;
 import com.lutzseverino.streamguard.infrastructure.TwitchStreamVerificationProvider;
 import com.lutzseverino.streamguard.infrastructure.YamlPlayerAccessRepository;
 import com.lutzseverino.streamguard.infrastructure.YouTubeStreamVerificationProvider;
+import com.lutzseverino.streamguard.platform.bukkit.BukkitAccounts;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitLiveFeedServer;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitOnboardingFlow;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitSettingsReader;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitStreamVerificationRunner;
+import com.lutzseverino.streamguard.platform.bukkit.LinkSessions;
 import com.lutzseverino.streamguard.platform.bukkit.StreamCommand;
 import com.lutzseverino.streamguard.platform.bukkit.StreamGuardAdminCommand;
 import com.lutzseverino.streamguard.platform.bukkit.StreamGuardListener;
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -42,25 +45,38 @@ import org.bukkit.scheduler.BukkitTask;
 public final class StreamGuardPlugin extends JavaPlugin {
 
   private final Clock clock = Clock.systemUTC();
+  private LinkSessions logins;
+  private boolean warnedOffline;
+  private AccountRuntime runtime;
   private SessionRegistry sessionRegistry;
   private YamlPlayerAccessRepository repository;
   private BukkitTask recheckTask;
   private BukkitOnboardingFlow onboardingFlow;
-  private BukkitLiveFeedServer liveFeedServer;
 
   @Override
   public void onEnable() {
     saveDefaultConfig();
     saveBundledResourceIfMissing("lang/en_US.yml");
     saveBundledResourceIfMissing("lang/es_ES.yml");
+    saveBundledResourceIfMissing("lang/ca_ES.yml");
     repository = new YamlPlayerAccessRepository(new File(getDataFolder(), "data.yml"), getLogger());
     sessionRegistry = new SessionRegistry(clock);
-    wire(loadSettings());
+    logins = new LinkSessions();
+    wire();
     getLogger().info("StreamGuard initialized.");
   }
 
   @Override
   public void onDisable() {
+    stop();
+    getLogger().info("StreamGuard disabled.");
+  }
+
+  private void stop() {
+    if (runtime != null) {
+      runtime.stop();
+      runtime = null;
+    }
     if (recheckTask != null) {
       recheckTask.cancel();
       recheckTask = null;
@@ -69,34 +85,25 @@ public final class StreamGuardPlugin extends JavaPlugin {
       onboardingFlow.shutdown();
       onboardingFlow = null;
     }
-    if (liveFeedServer != null) {
-      liveFeedServer.stop();
-      liveFeedServer = null;
-    }
-    getLogger().info("StreamGuard disabled.");
+    HandlerList.unregisterAll(this);
   }
 
   private void reloadStreamGuard() {
+    stop();
     reloadConfig();
-    StreamGuardSettings settings = loadSettings();
     repository.reload();
-    wire(settings);
+    wire();
   }
 
-  private StreamGuardSettings loadSettings() {
-    return StreamGuardSettings.load(new BukkitSettingsReader(getConfig()));
-  }
-
-  private void wire(StreamGuardSettings settings) {
-    if (onboardingFlow != null) {
-      onboardingFlow.shutdown();
-      onboardingFlow = null;
-    }
-    if (liveFeedServer != null) {
-      liveFeedServer.stop();
-      liveFeedServer = null;
-    }
-    HandlerList.unregisterAll(this);
+  private void wire() {
+    runtime =
+        AccountRuntime.open(
+            new BukkitSettingsReader(getConfig()),
+            getDataFolder().toPath(),
+            logins,
+            clock,
+            getLogger());
+    var settings = runtime.settings;
     MessageService messages =
         new MessageService(
             new File(getDataFolder(), "lang"),
@@ -114,7 +121,7 @@ public final class StreamGuardPlugin extends JavaPlugin {
             settings.enforcement().guardedActions(),
             settings.enforcement().gracePeriod(),
             settings.verification().maximumStatusAge());
-    EffectiveAccess access = new EffectiveAccess(repository, false, null);
+    EffectiveAccess access = runtime.access(repository);
     AccessService accessService = new AccessService(access, sessionRegistry, policy, clock);
     BypassService bypassService = new BypassService(repository, clock);
     StreamService streamService =
@@ -129,6 +136,15 @@ public final class StreamGuardPlugin extends JavaPlugin {
             access, liveFeedMetadataProvider, clock, settings.verification().maximumStatusAge());
     BukkitStreamVerificationRunner verificationRunner =
         new BukkitStreamVerificationRunner(this, streamService, messages);
+    var guard =
+        new StreamGuardListener(
+            accessService,
+            sessionRegistry,
+            messages,
+            settings,
+            (task, ticks) -> getServer().getScheduler().runTaskLater(this, task, ticks));
+    BukkitAccounts accounts =
+        wireAccounts(messages, providerRegistry, verificationRunner, liveFeedService, guard);
     onboardingFlow =
         new BukkitOnboardingFlow(
             this,
@@ -136,26 +152,26 @@ public final class StreamGuardPlugin extends JavaPlugin {
             providerRegistry,
             verificationRunner,
             messages,
-            settings.onboarding());
-    liveFeedServer = new BukkitLiveFeedServer(this, liveFeedService, settings.web().liveFeed());
-    liveFeedServer.start();
+            settings.onboarding(),
+            accounts);
 
-    getServer()
-        .getPluginManager()
-        .registerEvents(
-            new StreamGuardListener(accessService, sessionRegistry, messages, settings, this),
-            this);
+    getServer().getPluginManager().registerEvents(guard, this);
     getServer().getPluginManager().registerEvents(onboardingFlow, this);
     StreamCommand streamCommand =
         new StreamCommand(
-            streamService, providerRegistry, onboardingFlow, verificationRunner, messages);
+            streamService,
+            providerRegistry,
+            onboardingFlow,
+            verificationRunner,
+            messages,
+            accounts);
     Objects.requireNonNull(getCommand("stream"), "stream command is missing from plugin.yml")
         .setExecutor(streamCommand);
     Objects.requireNonNull(getCommand("stream")).setTabCompleter(streamCommand);
 
     StreamGuardAdminCommand adminCommand =
         new StreamGuardAdminCommand(
-            bypassService, streamService, messages, settings, this::reloadStreamGuard);
+            bypassService, streamService, messages, settings, this::reloadStreamGuard, accounts);
     Objects.requireNonNull(
             getCommand("streamguard"), "streamguard command is missing from plugin.yml")
         .setExecutor(adminCommand);
@@ -163,11 +179,43 @@ public final class StreamGuardPlugin extends JavaPlugin {
     scheduleRechecks(settings, streamService);
   }
 
+  private BukkitAccounts wireAccounts(
+      MessageService messages,
+      StreamProviderRegistry registry,
+      BukkitStreamVerificationRunner runner,
+      LiveFeedService feed,
+      StreamGuardListener guard) {
+    var manager = getServer().getPluginManager();
+    var auth = manager.getPlugin("AuthMe");
+    var active = runtime;
+    boolean online = getServer().getOnlineMode();
+    logins.register(
+        auth == null ? null : auth.getClass().getClassLoader(),
+        online,
+        (type, executor) ->
+            manager.registerEvent(type, logins, EventPriority.MONITOR, executor, this, true),
+        guard::onLogin,
+        active::invalidate,
+        message -> {
+          if (active.settings.oauth().enabled() && (auth != null || !warnedOffline)) {
+            getLogger().severe(message);
+            if (auth == null) warnedOffline = true;
+          }
+        });
+    manager.registerEvents(logins, this);
+    return active.start(
+        new BukkitLiveFeedServer(this, feed, active.settings.web().liveFeed()),
+        clock,
+        BukkitAccounts.notifications(
+            messages,
+            task -> getServer().getScheduler().runTask(this, task),
+            id -> runtime == active && isEnabled() ? getServer().getPlayer(id) : null,
+            runner::verify),
+        messages,
+        registry);
+  }
+
   private void scheduleRechecks(StreamGuardSettings settings, StreamService streamService) {
-    if (recheckTask != null) {
-      recheckTask.cancel();
-      recheckTask = null;
-    }
     long intervalTicks = Math.max(20L, settings.enforcement().recheckInterval().toSeconds() * 20L);
     AtomicBoolean recheckInProgress = new AtomicBoolean();
     recheckTask =

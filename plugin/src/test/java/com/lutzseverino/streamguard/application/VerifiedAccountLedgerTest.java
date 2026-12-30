@@ -28,8 +28,7 @@ final class VerifiedAccountLedgerTest {
       Clock.fixed(Instant.parse("2026-07-01T10:00:00Z"), ZoneOffset.UTC);
   private final AccountId replacement = new AccountId(StreamProviderId.TWITCH, "456");
   private final VerifiedAccountLedger ledger =
-      new VerifiedAccountLedger(
-          new MemoryStore(), new SessionRegistry(CLOCK), CLOCK, Duration.ofMinutes(3));
+      new VerifiedAccountLedger(new MemoryStore(), id -> false, CLOCK, Duration.ofMinutes(3));
 
   @Test
   void linksByStableIdentityAndNeverTransfersATakenAccount() {

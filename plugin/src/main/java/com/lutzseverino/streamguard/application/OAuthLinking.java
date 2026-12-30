@@ -62,6 +62,7 @@ public final class OAuthLinking {
 
   private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
   private final SecureRandom random = new SecureRandom();
+  private boolean stopped;
   private final Clock clock;
   private final Sessions sessions;
   private final Links links;
@@ -89,7 +90,7 @@ public final class OAuthLinking {
 
   public synchronized Optional<String> create(
       UUID player, String name, StreamProviderId provider, String locale) {
-    if (!providers.containsKey(provider)) {
+    if (stopped || !providers.containsKey(provider)) {
       return Optional.empty();
     }
     Optional<String> session = sessions.current(player);
@@ -120,6 +121,12 @@ public final class OAuthLinking {
     current.put(player, attempt);
     pending.put(attempt.key, attempt);
     return Optional.of(attempt.key);
+  }
+
+  public synchronized void shutdown() {
+    stopped = true;
+    current.clear();
+    pending.clear();
   }
 
   public synchronized void invalidate(UUID player) {
@@ -224,7 +231,9 @@ public final class OAuthLinking {
   private synchronized Result complete(Attempt attempt, Result result) {
     current.remove(attempt.player, attempt);
     pending.remove(attempt.key);
-    listener.completed(attempt.player, result);
+    if (!stopped) {
+      listener.completed(attempt.player, result);
+    }
     return result;
   }
 

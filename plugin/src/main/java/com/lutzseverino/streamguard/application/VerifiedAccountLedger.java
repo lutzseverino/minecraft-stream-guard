@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 public final class VerifiedAccountLedger {
   private static final Duration REVOCATION_ALLOWANCE = Duration.ofMinutes(2);
@@ -33,18 +34,18 @@ public final class VerifiedAccountLedger {
 
   private final VerifiedAccountStore store;
   private final Clock clock;
-  private final SessionRegistry sessions;
+  private final Predicate<UUID> authenticated;
   private final Duration maximumStatusAge;
   private State state;
-  private final boolean readable;
+  private boolean readable;
 
   public VerifiedAccountLedger(
       VerifiedAccountStore store,
-      SessionRegistry sessions,
+      Predicate<UUID> authenticated,
       Clock clock,
       Duration maximumStatusAge) {
     this.store = store;
-    this.sessions = sessions;
+    this.authenticated = authenticated;
     this.clock = clock;
     this.maximumStatusAge = maximumStatusAge;
     try {
@@ -55,6 +56,11 @@ public final class VerifiedAccountLedger {
       return;
     }
     readable = true;
+  }
+
+  /** Prevent late asynchronous checks from writing after the data directory is reopened. */
+  public synchronized void close() {
+    readable = false;
   }
 
   public synchronized Optional<VerifiedAccount> account(AccountId id) {
@@ -155,7 +161,7 @@ public final class VerifiedAccountLedger {
     if (remaining.isEmpty()) {
       next.players.remove(player);
     }
-    if (sessions.sessionFor(player) != null
+    if (authenticated.test(player)
         && freshLive(removed.status(), now)
         && remaining.values().stream().noneMatch(entry -> freshLive(entry.status(), now))) {
       next.deadlines.putIfAbsent(player, now.plus(REVOCATION_ALLOWANCE));
@@ -164,11 +170,17 @@ public final class VerifiedAccountLedger {
 
   synchronized void recordChecks(
       Map<UUID, Eligibility> expected, Map<StreamLink, VerificationResult> results) {
+    if (!readable) {
+      return;
+    }
     State next = new State(state);
     Instant now = clock.instant();
     boolean changed = false;
     for (var target : expected.entrySet()) {
       UUID player = target.getKey();
+      if (!authenticated.test(player)) {
+        continue;
+      }
       Map<AccountId, VerificationResult> available = new LinkedHashMap<>();
       boolean unavailable = false;
       for (var link : target.getValue().links().entrySet()) {
@@ -203,7 +215,7 @@ public final class VerifiedAccountLedger {
   }
 
   synchronized void clearChecks(UUID player) {
-    if (state.links(player).isEmpty()) {
+    if (!readable || state.links(player).isEmpty()) {
       return;
     }
     State next = new State(state);
@@ -241,7 +253,11 @@ public final class VerifiedAccountLedger {
     return status != null && status.grantsAccessAt(now, maximumStatusAge);
   }
 
-  synchronized Eligibility eligibility(UUID player) {
+  Optional<Eligibility> eligibility(UUID player) {
+    return authenticated.test(player) ? Optional.of(storedEligibility(player)) : Optional.empty();
+  }
+
+  synchronized Eligibility storedEligibility(UUID player) {
     return new Eligibility(
         Collections.unmodifiableMap(state.links(player)), state.deadlines.get(player));
   }

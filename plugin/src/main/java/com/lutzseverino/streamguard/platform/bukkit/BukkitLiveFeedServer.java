@@ -7,6 +7,7 @@ import com.lutzseverino.streamguard.application.LiveFeedPlayer;
 import com.lutzseverino.streamguard.application.LiveFeedService;
 import com.lutzseverino.streamguard.config.StreamGuardSettings;
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -14,11 +15,13 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
-import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
 public final class BukkitLiveFeedServer {
@@ -32,7 +35,7 @@ public final class BukkitLiveFeedServer {
                   (instant, type, context) -> new JsonPrimitive(instant.toString()))
           .create();
 
-  private final JavaPlugin plugin;
+  private final Plugin plugin;
   private final LiveFeedService liveFeedService;
   private final StreamGuardSettings.LiveFeed settings;
   private HttpServer server;
@@ -43,44 +46,55 @@ public final class BukkitLiveFeedServer {
   private volatile String cachedJson = GSON.toJson(new CachedFeed(List.of()));
 
   public BukkitLiveFeedServer(
-      JavaPlugin plugin, LiveFeedService liveFeedService, StreamGuardSettings.LiveFeed settings) {
+      Plugin plugin, LiveFeedService liveFeedService, StreamGuardSettings.LiveFeed settings) {
     this.plugin = plugin;
     this.liveFeedService = liveFeedService;
     this.settings = settings;
   }
 
-  public void start() {
-    if (!settings.enabled()) {
-      return;
+  public boolean start(HttpHandler oauth) {
+    if (!settings.enabled() && oauth == null) {
+      return false;
     }
     try {
       server = HttpServer.create(new InetSocketAddress(settings.bindHost(), settings.port()), 0);
-      server.createContext(settings.path(), this::handle);
+      if (settings.enabled()) {
+        server.createContext(settings.path(), this::handle);
+      }
+      if (oauth != null) {
+        server.createContext("/oauth/", oauth);
+      }
       executor =
-          Executors.newSingleThreadExecutor(
+          new ThreadPoolExecutor(
+              4,
+              4,
+              0,
+              TimeUnit.MILLISECONDS,
+              new ArrayBlockingQueue<>(32),
               runnable -> {
-                Thread thread = new Thread(runnable, "StreamGuard live-feed HTTP");
+                Thread thread = new Thread(runnable, "StreamGuard HTTP");
                 thread.setDaemon(true);
                 return thread;
               });
       server.setExecutor(executor);
       server.start();
       running = true;
-      scheduleRefresh();
+      if (settings.enabled()) {
+        scheduleRefresh();
+      }
+      plugin.getLogger().info("StreamGuard listening on " + server.getAddress());
+      return true;
+    } catch (IOException | IllegalArgumentException exception) {
       plugin
           .getLogger()
-          .info(
-              "StreamGuard live feed listening on http://"
-                  + settings.bindHost()
-                  + ":"
-                  + settings.port()
-                  + settings.path());
-    } catch (IOException exception) {
-      plugin
-          .getLogger()
-          .log(Level.WARNING, "Could not start StreamGuard live feed API.", exception);
+          .log(Level.WARNING, "Could not start StreamGuard HTTP listener.", exception);
       stop();
+      return false;
     }
+  }
+
+  public int port() {
+    return server.getAddress().getPort();
   }
 
   public void stop() {

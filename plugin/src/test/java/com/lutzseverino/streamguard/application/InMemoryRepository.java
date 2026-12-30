@@ -6,11 +6,11 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class InMemoryRepository implements PlayerAccessRepository {
+public final class InMemoryRepository implements PlayerAccessRepository {
 
   private final Map<UUID, PlayerAccessRecord> records = new ConcurrentHashMap<>();
 
-  InMemoryRepository(Map<UUID, PlayerAccessRecord> records) {
+  public InMemoryRepository(Map<UUID, PlayerAccessRecord> records) {
     this.records.putAll(records);
   }
 

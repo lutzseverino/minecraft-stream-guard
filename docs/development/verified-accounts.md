@@ -1,12 +1,19 @@
 # Verified accounts
 
 Share one `VerifiedAccountLedger` per data directory. Give it a
-`JsonVerifiedAccountStore`, the active `SessionRegistry`, the clock and the same
-maximum status age as the access policy. Pass one
+`JsonVerifiedAccountStore`, the predicate `id -> logins.current(id).isPresent()`
+from `LinkSessions`, the clock and the same maximum status age as the access
+policy. Pass one
 `EffectiveAccess(playerRepository, ownershipMode, ledger)` to `AccessService`,
 `StreamService` and `LiveFeedService`. Mode defaults to off. With it on,
 nominations are ignored and `StreamService.link` throws `IllegalStateException`.
-Bypasses and operator verification still work.
+
+In ownership mode, `SessionRegistry` tracks join grace only. Until login and
+after logout, `EffectiveAccess` returns an empty player record and ignores
+permission bypasses and revocation allowances. The listener evaluates join
+kicks at login and checks the same login again before kicking.
+`StreamService.storedStatus` lets operators inspect the saved state even
+when the player is offline.
 
 ## Ledger operations
 
@@ -29,7 +36,9 @@ user tokens, so it cannot detect provider revocation continuously.
 
 ## Checks and revocation
 
-`StreamService.verifyAll` checks distinct eligible links in one round. Use
+`StreamService.verifyAll` checks distinct eligible links of authenticated
+players in one round. The ledger checks authentication again before saving
+results. The feed checks it before and after the metadata lookup. Use
 `AccountId.streamLink()` to preserve the stable ID in provider and cache keys.
 Twitch uses `user_id` and the feed requires the returned `user_login`. YouTube
 uses the channel ID. Any live result qualifies. If none is live and a result is
@@ -38,15 +47,15 @@ checks never revoke ownership or grants.
 
 Replacement, unlink and invalidation remove the account, all its grants and
 their checks together. A late check cannot restore a revoked link. Each player
-in session gets exactly two minutes of access from the revocation that removes
+authenticated at revocation gets exactly two minutes of access if they lose
 their last eligible link with a fresh live status. If another eligible account
 is still live and fresh, no deadline is recorded. Removing a grant applies the
 same rule to its recipient. The allowance never advertises a live stream.
 
 The deadline stays recorded even after it expires. Reconnecting, restarting,
 linking an offline account or further revocations cannot reset or extend it.
-While recorded, it suppresses ordinary join grace. Bypasses, operator
-verification and eligible live accounts still allow access. A later check
+After login, a recorded deadline suppresses ordinary join grace. Bypasses,
+operator verification and eligible live accounts still allow access. A later check
 that records an eligible account as live clears the player's deadline in the
 same write, so losing the last fresh live link again starts a full two minutes.
 With ownership mode off, join grace is unchanged.

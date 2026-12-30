@@ -9,7 +9,6 @@ import static com.lutzseverino.streamguard.application.VerifiedAccountsFixture.p
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.lutzseverino.streamguard.application.SessionRegistry;
 import com.lutzseverino.streamguard.application.VerifiedAccountLedger;
 import com.lutzseverino.streamguard.application.VerifiedAccountLedger.Result;
 import com.lutzseverino.streamguard.application.VerifiedAccountStore;
@@ -32,8 +31,7 @@ final class JsonVerifiedAccountStoreTest {
       Clock.fixed(Instant.parse("2026-07-01T10:00:00.123456Z"), ZoneOffset.UTC);
 
   private VerifiedAccountLedger open(VerifiedAccountStore store) {
-    return new VerifiedAccountLedger(
-        store, new SessionRegistry(clock), clock, Duration.ofMinutes(3));
+    return new VerifiedAccountLedger(store, id -> false, clock, Duration.ofMinutes(3));
   }
 
   @Test

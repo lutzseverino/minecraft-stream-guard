@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,6 +45,7 @@ final class OwnershipModeTest {
   @TempDir Path directory;
   private Clock clock;
   private SessionRegistry sessions;
+  private final Set<UUID> authenticated = new HashSet<>(List.of(OWNER, GUEST, OPERATOR));
   private final InMemoryRepository players = new InMemoryRepository(Map.of());
   private VerifiedAccountLedger ledger;
   private EffectiveAccess access;
@@ -61,7 +63,8 @@ final class OwnershipModeTest {
     clock = Clock.fixed(instant, ZoneOffset.UTC);
     sessions = new SessionRegistry(clock);
     ledger =
-        new VerifiedAccountLedger(new JsonVerifiedAccountStore(directory), sessions, clock, AGE);
+        new VerifiedAccountLedger(
+            new JsonVerifiedAccountStore(directory), authenticated::contains, clock, AGE);
     mode(true);
   }
 
@@ -189,6 +192,20 @@ final class OwnershipModeTest {
     assertEquals(GateState.NOT_LIVE, gate(OWNER));
     assertEquals(2, ledger.eligible(OWNER).size());
     assertEquals(1, ledger.eligible(GUEST).size());
+  }
+
+  @Test
+  void logoutDuringProviderCheckDiscardsTheResult() {
+    populate(ledger);
+    provider =
+        link -> {
+          authenticated.remove(GUEST);
+          return VerificationResult.live(link.providerId(), "late");
+        };
+    mode(true);
+    assertFalse(streams.verify(GUEST, "Guest").live());
+    authenticated.add(GUEST);
+    assertEquals(GateState.NOT_LIVE, gate(GUEST));
   }
 
   @Test
@@ -350,7 +367,9 @@ final class OwnershipModeTest {
     streams.verifyAll(BOTH);
     sessions.playerJoined(GUEST);
     sessions.playerLeft(GUEST);
+    authenticated.remove(GUEST);
     ledger.removeGrant(TWITCH, GUEST, OPERATOR);
+    authenticated.add(GUEST);
     assertFalse(allowed(GUEST));
     assertTrue(allowed(OWNER));
     open(NOW.plus(AGE));
@@ -447,7 +466,9 @@ final class OwnershipModeTest {
     mode(true);
     assertTrue(streams.verify(GUEST, "Guest").live());
     assertEquals(TWITCH.streamLink(), streams.status(GUEST, "Guest").streamLink());
+    authenticated.remove(GUEST);
     ledger.removeGrant(TWITCH, GUEST, null);
+    authenticated.add(GUEST);
     assertEquals(second.streamLink(), streams.status(GUEST, "Guest").streamLink());
     assertEquals(GateState.NOT_LIVE, gate(GUEST));
     assertFalse(allowed(GUEST));
@@ -494,5 +515,21 @@ final class OwnershipModeTest {
     open(NOW.plus(AGE));
     assertTrue(allowed(OWNER));
     assertTrue(feed(StreamMetadataProvider.none()).snapshot(audience).streamers().isEmpty());
+  }
+
+  @Test
+  void lateLiveCheckCannotOverwriteAReopenedLedger() {
+    populate(ledger);
+    provider =
+        link -> {
+          ledger.close();
+          open(NOW);
+          ledger.unlink(OWNER, StreamProviderId.TWITCH);
+          return VerificationResult.live(link.providerId(), "late");
+        };
+    mode(true);
+    streams.verify(GUEST, "Guest");
+    open(NOW);
+    assertTrue(ledger.account(TWITCH).isEmpty());
   }
 }
