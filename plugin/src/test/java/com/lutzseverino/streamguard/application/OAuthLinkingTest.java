@@ -1,0 +1,169 @@
+package com.lutzseverino.streamguard.application;
+
+import static com.lutzseverino.streamguard.domain.StreamProviderId.TWITCH;
+import static com.lutzseverino.streamguard.domain.StreamProviderId.YOUTUBE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.lutzseverino.streamguard.application.OAuthLinking.Commit;
+import com.lutzseverino.streamguard.application.OAuthLinking.Outcome;
+import com.lutzseverino.streamguard.application.OAuthLinking.Result;
+import com.lutzseverino.streamguard.application.OAuthLinking.Start;
+import com.lutzseverino.streamguard.domain.StreamProviderId;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+final class OAuthLinkingTest {
+  private final UUID player = UUID.randomUUID();
+  private final Map<UUID, String> sessions = new HashMap<>(Map.of(player, "first"));
+  private final List<UUID> commits = new ArrayList<>();
+  private final List<Outcome> outcomes = new ArrayList<>();
+  private Runnable duringLookup = () -> {};
+  private int revoked;
+  private Instant now = Instant.EPOCH;
+  private final Clock clock =
+      new Clock() {
+        public ZoneId getZone() {
+          return ZoneOffset.UTC;
+        }
+
+        public Clock withZone(ZoneId zone) {
+          return Clock.fixed(now, zone);
+        }
+
+        public Instant instant() {
+          return now;
+        }
+      };
+  private final OAuthProvider provider =
+      new OAuthProvider() {
+        public String authorize(String state, String challenge) {
+          return state;
+        }
+
+        public Grant exchange(String code, String verifier) {
+          return new Grant() {
+            public Optional<Account> account() {
+              duringLookup.run();
+              return Optional.of(new Account("stable", "channel"));
+            }
+
+            public void close() {
+              revoked++;
+            }
+          };
+        }
+      };
+
+  private OAuthLinking service() {
+    return new OAuthLinking(
+        clock,
+        id -> Optional.ofNullable(sessions.get(id)),
+        (id, name, providerId, account, display) -> {
+          commits.add(id);
+          return Commit.LINKED;
+        },
+        (id, result) -> {
+          assertEquals(player, id);
+          outcomes.add(result.outcome());
+        },
+        Map.of(TWITCH, provider, YOUTUBE, provider),
+        "default");
+  }
+
+  private final OAuthLinking linking = service();
+
+  private String create(StreamProviderId id) {
+    return linking.create(player, "player", id, "es_ES").orElseThrow();
+  }
+
+  private Result finish(Start start) {
+    return linking.callback(TWITCH, start.authorization(), start.browserKey(), "code", null);
+  }
+
+  @Test
+  void onlyCurrentUuidSessionCanStartAndFinishOnce() {
+    assertTrue(linking.create(UUID.randomUUID(), "player", TWITCH, "en_US").isEmpty());
+    assertTrue(linking.create(player, "player", StreamProviderId.MANUAL, "en_US").isEmpty());
+    String attempt = create(TWITCH);
+    assertTrue(attempt.matches("[a-zA-Z0-9_-]{22}"));
+    assertEquals("default", service().start(TWITCH, attempt).failure().locale());
+    Start start = linking.start(TWITCH, attempt);
+    assertTrue(start.authorization().matches("[a-zA-Z0-9_-]{22}"));
+    assertFalse(start.toString().contains(start.browserKey()));
+    assertFalse(start.toString().contains(start.authorization()));
+    assertEquals(Outcome.INVALID, linking.start(TWITCH, attempt).failure().outcome());
+    assertEquals(Outcome.LINKED, finish(start).outcome());
+    assertEquals(Outcome.INVALID, finish(start).outcome());
+    assertEquals(List.of(player), commits);
+    assertEquals(List.of(Outcome.LINKED), outcomes);
+  }
+
+  @Test
+  void deadlineIsExclusiveAndStartCannotExtendIt() {
+    String attempt = create(TWITCH);
+    now = now.plusSeconds(600);
+    assertEquals(Outcome.INVALID, linking.start(TWITCH, attempt).failure().outcome());
+    attempt = create(TWITCH);
+    now = now.plusSeconds(599);
+    Start start = linking.start(TWITCH, attempt);
+    now = now.plusSeconds(1);
+    Result stale = finish(start);
+    assertEquals("es_ES", stale.locale());
+    assertEquals(Outcome.INVALID, stale.outcome());
+    assertTrue(commits.isEmpty());
+    attempt = create(TWITCH);
+    now = now.plusSeconds(600).minusNanos(1);
+    assertEquals(Outcome.LINKED, finish(linking.start(TWITCH, attempt)).outcome());
+  }
+
+  @Test
+  void sessionAndReplacementAreCheckedBeforeBothRedemptions() {
+    for (Runnable invalidate :
+        List.<Runnable>of(
+            () -> sessions.remove(player),
+            () -> sessions.put(player, "next"),
+            () -> linking.invalidate(player),
+            () -> create(TWITCH),
+            () -> create(YOUTUBE))) {
+      sessions.put(player, "first");
+      String token = create(TWITCH);
+      invalidate.run();
+      assertEquals(Outcome.INVALID, linking.start(TWITCH, token).failure().outcome());
+      sessions.put(player, "first");
+      Start start = linking.start(TWITCH, create(TWITCH));
+      invalidate.run();
+      assertEquals(Outcome.INVALID, finish(start).outcome());
+    }
+    assertTrue(commits.isEmpty());
+  }
+
+  @Test
+  void expiryWhileProviderIsAnsweringCannotCommit() {
+    duringLookup = () -> now = now.plusSeconds(600);
+    assertEquals(Outcome.INVALID, finish(linking.start(TWITCH, create(TWITCH))).outcome());
+    assertTrue(commits.isEmpty());
+    assertEquals(1, revoked);
+    assertEquals(List.of(Outcome.INVALID), outcomes);
+  }
+
+  @Test
+  void stateHasItsOwnDeadlineEvenWhenClockMovesBackBeforeStart() {
+    String attempt = create(TWITCH);
+    now = now.minusSeconds(1);
+    Start start = linking.start(TWITCH, attempt);
+    now = now.plusSeconds(600);
+    assertEquals(Outcome.INVALID, finish(start).outcome());
+    assertTrue(commits.isEmpty());
+  }
+}
