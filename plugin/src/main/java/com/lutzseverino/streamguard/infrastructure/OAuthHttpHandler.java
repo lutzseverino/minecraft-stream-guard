@@ -93,7 +93,7 @@ public final class OAuthHttpHandler implements HttpHandler {
       return;
     }
     var form = confirmation.get();
-    setCookie(exchange, form.browserKey(), form.seconds());
+    setCookie(exchange, provider, form.browserKey(), form.seconds());
     String locale = form.locale();
     var values = Map.of("provider", provider.displayName(), "player", form.playerName());
     page(
@@ -129,13 +129,13 @@ public final class OAuthHttpHandler implements HttpHandler {
         body.length > MAX_FORM_BYTES
             ? null
             : field(new String(body, StandardCharsets.UTF_8), "proof");
-    var confirmed = linking.confirm(provider, proof, browserKey(exchange));
+    var confirmed = linking.confirm(provider, proof, browserKey(exchange, provider));
     if (confirmed.isEmpty()) {
       untrusted(exchange, 400);
       return;
     }
     var start = confirmed.get();
-    setCookie(exchange, start.browserKey(), start.seconds());
+    setCookie(exchange, provider, start.browserKey(), start.seconds());
     exchange.getResponseHeaders().set("Location", start.authorization());
     exchange.sendResponseHeaders(303, -1);
   }
@@ -156,13 +156,13 @@ public final class OAuthHttpHandler implements HttpHandler {
 
   private void callback(HttpExchange exchange, StreamProviderId provider, String raw)
       throws IOException {
-    setCookie(exchange, "", 0);
+    setCookie(exchange, provider, "", 0);
     var params = query(raw);
     var result =
         linking.callback(
             provider,
             params.get("state"),
-            browserKey(exchange),
+            browserKey(exchange, provider),
             params.get("code"),
             params.get("error"));
     if (result.playerName() == null) {
@@ -210,13 +210,18 @@ public final class OAuthHttpHandler implements HttpHandler {
     return params;
   }
 
-  private String browserKey(HttpExchange exchange) {
+  private String cookieName(StreamProviderId provider) {
+    return settings.cookieName() + "-" + provider.value();
+  }
+
+  private String browserKey(HttpExchange exchange, StreamProviderId provider) {
+    String name = cookieName(provider);
     String key = null;
     for (String header : exchange.getRequestHeaders().getOrDefault("Cookie", List.of())) {
       for (String part : header.split(";")) {
         String[] cookie = part.trim().split("=", 2);
-        if (cookie[0].trim().equals(settings.cookieName())) {
-          if (key != null || cookie.length != 2 || !cookie[0].equals(settings.cookieName())) {
+        if (cookie[0].trim().equals(name)) {
+          if (key != null || cookie.length != 2 || !cookie[0].equals(name)) {
             return null;
           }
           key = cookie[1];
@@ -226,12 +231,13 @@ public final class OAuthHttpHandler implements HttpHandler {
     return key;
   }
 
-  private void setCookie(HttpExchange exchange, String value, int seconds) {
+  private void setCookie(
+      HttpExchange exchange, StreamProviderId provider, String value, int seconds) {
     exchange
         .getResponseHeaders()
         .set(
             "Set-Cookie",
-            settings.cookieName()
+            cookieName(provider)
                 + "="
                 + value
                 + "; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age="

@@ -58,7 +58,7 @@ within the configured row count.
 | --- | --- |
 | `enabled` | Require verified accounts and enable linking. Defaults to false. |
 | `origin` | Public HTTPS origin without a path or trailing slash. |
-| `cookie-name` | Unique browser cookie name starting with `__Host-`. |
+| `cookie-name` | Unique cookie base name starting with `__Host-`. StreamGuard appends `-twitch` or `-youtube`. |
 | `enrollment-file` | External JSON file holding OAuth client credentials and callback URLs. |
 
 The last three values default to empty. See
