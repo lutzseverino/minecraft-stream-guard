@@ -30,6 +30,14 @@ describe("normalizeFeed", () => {
   });
 });
 
+/** Like fetch, settles only when its signal aborts. */
+const neverAnswers: typeof fetch = (_input, init) =>
+  new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => {
+      reject(init.signal?.reason as Error);
+    });
+  });
+
 describe("LiveFeedClient", () => {
   it("uses the development fallback only when enabled", async () => {
     const client = new LiveFeedClient({
@@ -45,5 +53,25 @@ describe("LiveFeedClient", () => {
       source: "fallback",
       feed: { streamers: [] },
     });
+  });
+
+  it("gives up on a feed that never answers", async () => {
+    const client = new LiveFeedClient({
+      timeoutMs: 10,
+      fetchImpl: neverAnswers,
+    });
+
+    await expect(
+      client.fetchLive(new AbortController().signal),
+    ).rejects.toThrow("The StreamGuard live feed took too long to answer");
+  });
+
+  it("still stops when the caller cancels", async () => {
+    const controller = new AbortController();
+    const client = new LiveFeedClient({ fetchImpl: neverAnswers });
+    const result = client.fetchLive(controller.signal);
+    controller.abort();
+
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
   });
 });

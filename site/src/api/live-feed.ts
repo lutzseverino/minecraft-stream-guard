@@ -49,10 +49,13 @@ export interface LiveFeed {
 }
 
 const DEFAULT_ENDPOINT = "/api/live";
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 export interface LiveFeedClientOptions {
   /** Feed endpoint. Defaults to `/api/live`. */
   endpoint?: string;
+  /** Give up when the complete response takes longer. Defaults to 10 seconds. */
+  timeoutMs?: number;
   /** Override the global fetch (tests, custom transports). */
   fetchImpl?: typeof fetch;
   /**
@@ -82,21 +85,24 @@ export interface LiveFeedResult {
 
 export class LiveFeedClient {
   private readonly endpoint: string;
+  private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly fallbackFeed?: () => LiveFeed;
   private readonly useFallbackOnError: boolean;
 
   constructor(options: LiveFeedClientOptions = {}) {
     this.endpoint = options.endpoint ?? DEFAULT_ENDPOINT;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.fallbackFeed = options.fallbackFeed;
     this.useFallbackOnError = options.useFallbackOnError ?? false;
   }
 
   async fetchLive(signal?: AbortSignal): Promise<LiveFeedResult> {
+    const timeout = AbortSignal.timeout(this.timeoutMs);
     try {
       const response = await this.fetchImpl(this.endpoint, {
-        signal,
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: { accept: "application/json" },
       });
 
@@ -119,7 +125,12 @@ export class LiveFeedClient {
 
       throw error instanceof LiveFeedError
         ? error
-        : new LiveFeedError("Unable to reach the StreamGuard live feed", error);
+        : new LiveFeedError(
+            timeout.aborted
+              ? "The StreamGuard live feed took too long to answer"
+              : "Unable to reach the StreamGuard live feed",
+            error,
+          );
     }
   }
 }

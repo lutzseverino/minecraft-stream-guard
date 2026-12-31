@@ -25,9 +25,10 @@ configured. See the [configuration reference](../docs/usage/reference/configurat
 [commands and permissions](../docs/usage/reference/commands-and-permissions.md)
 and [architecture](../docs/development/architecture.md).
 
-The companion [site](../site/README.md) consumes `/api/live`. Public channel
-liveness does not establish that the Minecraft player owns the channel;
-administrators can verify ownership separately.
+The companion [site](../site/README.md) consumes `/api/live`. By default, the
+plugin does not check that a channel belongs to the player. Turn on
+[ownership verification](../docs/usage/how-to/verify-account-ownership.md) to
+require a Twitch or Google sign-in.
 
 ## Releases
 
