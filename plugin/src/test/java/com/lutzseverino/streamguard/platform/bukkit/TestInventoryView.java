@@ -2,14 +2,18 @@ package com.lutzseverino.streamguard.platform.bukkit;
 
 import com.lutzseverino.streamguard.domain.StreamProviderId;
 import java.lang.reflect.Proxy;
+import java.util.Map;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.ItemStack;
 
 @SuppressWarnings("deprecation")
 public final class TestInventoryView extends InventoryView {
@@ -25,6 +29,10 @@ public final class TestInventoryView extends InventoryView {
 
   public static TestInventoryView chest(Player player) {
     return new TestInventoryView(player, null, InventoryType.CHEST);
+  }
+
+  public static TestInventoryView merchant(Player player) {
+    return new TestInventoryView(player, null, InventoryType.MERCHANT);
   }
 
   public static TestInventoryView personal(Player player) {
@@ -54,6 +62,10 @@ public final class TestInventoryView extends InventoryView {
   public InventoryClickEvent click(int slot) {
     return new InventoryClickEvent(
         this, InventoryType.SlotType.CONTAINER, slot, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+  }
+
+  public InventoryDragEvent drag() {
+    return new InventoryDragEvent(this, null, new ItemStack(Material.STONE), false, Map.of());
   }
 
   @Override
