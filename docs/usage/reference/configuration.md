@@ -7,7 +7,7 @@ grouped by their top-level configuration section.
 
 | Setting | Meaning |
 | --- | --- |
-| `default-locale` | Catalog for the console and unsupported client languages, `es_ES` by default. |
+| `default-locale` | Catalog for the console and unsupported client languages, `en_US` by default. |
 | `fallback-locale` | Catalog used when a message is missing, `en_US` by default. |
 
 StreamGuard reads the recipient's Minecraft language when sending a message.
