@@ -37,7 +37,9 @@ providers:
 ```
 
 Players may link a channel ID, `@handle`, channel URL, or direct live/watch URL.
-Direct video URLs avoid a channel-wide live search.
+A direct video URL covers only that stream. For a channel, StreamGuard looks for
+a live video among its 50 newest public uploads, so an unlisted stream needs its
+direct URL.
 
 ```text
 /stream link youtube @channel
@@ -63,10 +65,15 @@ verification:
     offline-seconds: 120
 ```
 
-Scheduled checks deduplicate identical links. Twitch and direct YouTube video
-checks are batched, and concurrent checks for the same link share one lookup.
-Increase the cache times or `enforcement.recheck-interval-seconds` when API quota
-is more important than immediate state changes.
+Scheduled checks deduplicate identical links. Twitch checks and checks of known
+YouTube videos are batched, and concurrent checks for the same link share one
+lookup. Increase the cache times or `enforcement.recheck-interval-seconds` when
+API quota is more important than immediate state changes.
+
+Google gives each project 10,000 YouTube units a day by default. At the default
+settings, checking up to 50 live players together costs about 60 units an hour.
+Each player who is online with a linked channel but not live costs up to 60 units
+an hour. StreamGuard makes no YouTube searches, which have a much smaller limit.
 
 `verification.maximum-status-age-seconds` is a separate safety boundary: after
 that age, an old provider observation no longer grants access even if provider
