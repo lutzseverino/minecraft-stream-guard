@@ -105,6 +105,7 @@ jobs:
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
           modrinth-version-type: release
           modrinth-featured: true
+          modrinth-unfeature-mode: none # The token can't change older versions.
           files: StreamGuard-${{ env.VERSION }}.jar
           name: StreamGuard ${{ env.VERSION }}
           version: ${{ env.VERSION }}
