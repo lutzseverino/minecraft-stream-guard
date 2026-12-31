@@ -40,7 +40,7 @@ def missing(platform, slug, version):
         "hangar": (f"https://hangar.papermc.io/api/v1/projects/{slug}/versions", "name"),
     }[platform]
     request = urllib.request.Request(f"{endpoint}/{version}", headers={
-        "User-Agent": "lutzseverino/minecraft-stream-guard release workflow",
+        "User-Agent": "plugin-release-check",
     })
     try:
         with urllib.request.urlopen(request, timeout=30) as response:

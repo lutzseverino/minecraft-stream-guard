@@ -11,7 +11,7 @@ stream can be verified.
 
 ## Install the Plugin
 
-1. Download `StreamGuard-1.0.0.jar` from GitHub Releases.
+1. Download `StreamGuard-1.1.0.jar` from GitHub Releases.
 2. Place it in the server's `plugins/` directory.
 3. Start the server once.
 4. Confirm that `plugins/StreamGuard/config.yml` and all three language files exist.

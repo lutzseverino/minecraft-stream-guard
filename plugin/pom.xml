@@ -6,7 +6,7 @@
 
     <groupId>com.lutzseverino</groupId>
     <artifactId>minecraft-stream-guard</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <packaging>jar</packaging>
 
     <name>StreamGuard</name>
