@@ -10,9 +10,9 @@ The owner confirmed the consolidation on 2026-11-09.
 The approved destination will have plugin/ and site/ components and shared
 contribution guidance. A separate combined adoption after import will establish
 one root standards/factory configuration and one complete-toolchain factory
-image for both components. Both toolchains, component READMEs and independent
-component versions remain. Plugin releases use plugin-v… tags; site builds and
-deployments do not require a plugin release. Co-location does not replace the
+image for both components. Both toolchains and component READMEs remain.
+Only the plugin is versioned. Site builds and deployments do not require
+a plugin release. Co-location does not replace the
 HTTP feed contract or require simultaneous deployments.
 
 Only import PRs use ancestry-preserving merges; ordinary PRs, including combined

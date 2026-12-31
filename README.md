@@ -54,10 +54,8 @@ bash scripts/check.sh
 ```
 
 See the [development guide](docs/development/README.md) for all prerequisites
-and component commands. Each component retains its own tools and version.
-Future plugin releases use annotated `plugin-v…` tags; site builds and
-changes never require a plugin release. Historical plugin releases remain at
-[GitHub Releases](https://github.com/lutzseverino/minecraft-stream-guard/releases).
+and component commands. [Plugin releases](docs/usage/reference/versioning.md)
+use annotated tags such as `v1.2.3`. The site deploys independently.
 
 ## Documentation
 

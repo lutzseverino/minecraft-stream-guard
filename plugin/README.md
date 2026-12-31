@@ -32,10 +32,8 @@ require a Twitch or Google sign-in.
 
 ## Releases
 
-Plugin publication uses annotated `plugin-v…` tags and the existing release
-environment. Historical `v…` releases remain available. See
-[versioning](../docs/usage/reference/versioning.md) for the release procedure.
-Site changes do not require a plugin release.
+An annotated tag such as `v1.2.3` publishes the jar to GitHub, Modrinth and
+Hangar. See [versioning](../docs/usage/reference/versioning.md).
 
 ## License
 

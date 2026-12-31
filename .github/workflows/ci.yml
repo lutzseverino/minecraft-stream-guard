@@ -35,7 +35,7 @@ jobs:
       - name: Test sandbox verifier
         run: python3 ../.github/scripts/test-agent-sandbox.py
 
-      - name: Test release note extraction
+      - name: Test release validation and retries
         run: python3 ../.github/scripts/test-release-notes.py
 
       - name: Verify

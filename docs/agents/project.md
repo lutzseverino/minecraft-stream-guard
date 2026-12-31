@@ -3,7 +3,7 @@
 The repository has `plugin/` (Maven/Java) and `site/` (pnpm/React/Vite) components.
 Run their canonical checks through the root command in
 [development](../development/README.md). Keep component tools, lockfiles,
-licenses, versions, and READMEs with their component; contribution and delivery
+licenses and READMEs with their component; contribution and delivery
 guidance has one root owner.
 
 Keep plugin domain and application code free of Bukkit, HTTP, YAML, and
@@ -18,7 +18,9 @@ Keep generated registry files byte-exact and preserve the dependency-cruiser
 boundaries and `/api/live` HTTP contract. Static builds do not prove hosting or
 public-feed acceptance.
 
-CI and plugin release workflows are project-owned. Plugin publication uses
-annotated `plugin-v…` tags, component/version checks, and the existing release
-environment and distribution identities. Historical `v…` refs/releases remain.
+CI and plugin release workflows are project-owned. Reserve the root
+`CHANGELOG.md` and the project version in `plugin/pom.xml` for
+[plugin release pull requests](../usage/reference/versioning.md).
+Only the marketplace job uses the `release` environment for its tokens.
+Keep that environment free of required reviewers and wait timers.
 The root factory image supplies both component toolchains.

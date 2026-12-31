@@ -27,9 +27,9 @@ python3 .github/scripts/test-release-notes.py
 
 Maven enforces dependency convergence, Spotless formatting, compiler warnings
 as errors, JUnit/ArchUnit tests, and jar shading. Its output is
-`plugin/target/StreamGuard-<version>.jar`. The Python tests exercise component
-release/version routing and annotated release-note extraction in disposable
-repositories. The [site development guide](../../site/docs/development/README.md)
+`plugin/target/StreamGuard-<version>.jar`. The Python tests check
+[release](../usage/reference/versioning.md) tags, changelog extraction and
+publication retries offline. The [site development guide](../../site/docs/development/README.md)
 describes its formatter, lint, TypeScript, tests, architecture, documentation,
 registry integrity and static build checks. Site output is `site/dist/`.
 

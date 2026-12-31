@@ -16,6 +16,7 @@ Thumbs.db
 .env.*
 !.env.example
 *.log
+__pycache__/
 
 # Maven and Paper plugin builds
 target/
