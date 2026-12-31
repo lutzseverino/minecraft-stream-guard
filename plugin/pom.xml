@@ -27,15 +27,15 @@
         <adventure.version>4.14.0</adventure.version>
         <archunit.version>1.5.1</archunit.version>
         <google-java-format.version>1.35.0</google-java-format.version>
-        <paper.api.version>1.20.1-R0.1-SNAPSHOT</paper.api.version>
+        <spigot.api.version>1.20.1-R0.1-SNAPSHOT</spigot.api.version>
         <junit.version>5.11.4</junit.version>
         <spotless.version>3.11.0</spotless.version>
     </properties>
 
     <repositories>
         <repository>
-            <id>papermc-repo</id>
-            <url>https://repo.papermc.io/repository/maven-public/</url>
+            <id>spigotmc-repo</id>
+            <url>https://hub.spigotmc.org/nexus/content/repositories/snapshots/</url>
         </repository>
     </repositories>
 
@@ -50,21 +50,12 @@
     </dependencyManagement>
 
     <dependencies>
+        <!-- Spigot's API is the common base. Compiling against Paper's lets Paper-only calls in. -->
         <dependency>
-            <groupId>io.papermc.paper</groupId>
-            <artifactId>paper-api</artifactId>
-            <version>${paper.api.version}</version>
+            <groupId>org.spigotmc</groupId>
+            <artifactId>spigot-api</artifactId>
+            <version>${spigot.api.version}</version>
             <scope>provided</scope>
-            <exclusions>
-                <exclusion>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.apache.maven</groupId>
-                    <artifactId>maven-resolver-provider</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <dependency>
             <groupId>com.google.errorprone</groupId>
@@ -122,7 +113,7 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <!-- Paper supplies Guava at runtime. Tests need it to construct Bukkit events. -->
+        <!-- The server supplies Guava at runtime. Tests need it to construct Bukkit events. -->
         <dependency>
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>

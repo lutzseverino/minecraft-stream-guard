@@ -34,7 +34,9 @@ player’s verified accounts and distinguishes shares.
 | `/streamguard reload` | `streamguard.reload` | Reload plugin configuration. |
 
 Share and unlink require ownership mode. Use `twitch` or `youtube` and
-UUIDs or player names known to the server. A share cannot be shared again.
+UUIDs or player names known to the server. In offline mode, type the name of a
+player who is offline exactly, including capitals. A share cannot be shared
+again.
 
 Durations accept seconds, minutes, hours, or days, using forms such as `30s`,
 `20m`, `2h`, and `1d`. Omitting the duration creates a persistent bypass. The

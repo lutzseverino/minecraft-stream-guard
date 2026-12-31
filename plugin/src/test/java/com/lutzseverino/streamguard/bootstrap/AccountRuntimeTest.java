@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent;
 import com.lutzseverino.streamguard.application.AccessService;
 import com.lutzseverino.streamguard.application.BypassService;
 import com.lutzseverino.streamguard.application.InMemoryRepository;
@@ -31,6 +30,7 @@ import com.lutzseverino.streamguard.domain.GuardedAction;
 import com.lutzseverino.streamguard.domain.StreamGuardPolicy;
 import com.lutzseverino.streamguard.i18n.MessageService;
 import com.lutzseverino.streamguard.infrastructure.JsonVerifiedAccountStore;
+import com.lutzseverino.streamguard.platform.bukkit.BlockedRecipes;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitAccounts;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitLiveFeedServer;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitMessages;
@@ -72,6 +72,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Logger;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Server;
 import org.bukkit.command.CommandSender;
@@ -79,6 +81,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
+import org.bukkit.event.EventException;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -86,7 +89,12 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerRecipeBookClickEvent;
 import org.bukkit.event.player.PlayerTakeLecternBookEvent;
+import org.bukkit.inventory.ItemFactory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
@@ -102,6 +110,27 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 @SuppressWarnings("deprecation")
 class AccountRuntimeTest {
+  // Bukkit copies a recipe's result through the server's item factory.
+  static {
+    var items =
+        Proxy.newProxyInstance(
+            AccountRuntimeTest.class.getClassLoader(),
+            new Class<?>[] {ItemFactory.class},
+            (p, m, a) -> true);
+    Bukkit.setServer(
+        (Server)
+            Proxy.newProxyInstance(
+                AccountRuntimeTest.class.getClassLoader(),
+                new Class<?>[] {Server.class},
+                (p, m, a) ->
+                    switch (m.getName()) {
+                      case "getItemFactory" -> items;
+                      case "getLogger" -> Logger.getLogger("Bukkit");
+                      case "getName", "getVersion", "getBukkitVersion" -> "test";
+                      default -> throw new AssertionError(m);
+                    }));
+  }
+
   @TempDir Path temp;
   private final Clock clock = Clock.fixed(Instant.parse("2026-06-26T12:00:00Z"), ZoneOffset.UTC);
   private final SessionRegistry sessions = new SessionRegistry(clock);
@@ -159,9 +188,14 @@ class AccountRuntimeTest {
               (p, m, a) ->
                   switch (m.getName()) {
                     case "getScheduler" -> scheduler;
-                    case "getOfflinePlayer" -> player("guest".equals(a[0]) ? guest : owner);
+                    case "getOfflinePlayer" ->
+                        player(
+                            switch ((String) a[0]) {
+                              case "guest" -> guest;
+                              case "unknown" -> UUID.randomUUID();
+                              default -> owner;
+                            });
                     case "getPlayerExact" -> "owner".equals(a[0]) ? player(owner) : null;
-                    case "getOfflinePlayerIfCached" -> "guest".equals(a[0]) ? player(guest) : null;
                     case "getOnlinePlayers" -> List.of(player(owner));
                     default -> throw new AssertionError(m);
                   });
@@ -188,10 +222,15 @@ class AccountRuntimeTest {
                   case "closeInventory" -> null;
                   case "getOpenInventory" -> openWindow;
                   case "getName" -> "owner";
-                  case "isOnline", "hasPlayedBefore" -> true;
+                  case "isOnline" -> true;
+                  case "hasPlayedBefore" -> Set.of(owner, guest, operator).contains(id);
                   case "getServer" -> server;
                   case "spigot" -> bridge;
-                  case "locale" -> locales.getOrDefault(id, Locale.forLanguageTag("ca-ES"));
+                  case "getLocale" ->
+                      locales
+                          .getOrDefault(id, Locale.forLanguageTag("ca-ES"))
+                          .toString()
+                          .toLowerCase(Locale.ROOT);
                   case "hasPermission" ->
                       (id == null || operator.equals(id))
                           && Set.of(
@@ -208,6 +247,18 @@ class AccountRuntimeTest {
                 });
   }
 
+  private record Smelting(String name) implements Recipe {
+    @Override
+    public ItemStack getResult() {
+      return null;
+    }
+  }
+
+  private final ItemStack item = new ItemStack(Material.STONE);
+  private final BlockedRecipes blockedRecipes =
+      new BlockedRecipes(
+          new ShapelessRecipe(NamespacedKey.minecraft("blocked"), item),
+          List.of(new Smelting("blocked")));
   private TestInventoryView openWindow;
   private String url;
   private boolean loggedIn = true;
@@ -422,7 +473,8 @@ class AccountRuntimeTest {
     var afterGrace =
         new AccessService(
             runtime.access(players), sessions, policy, Clock.offset(clock, Duration.ofMinutes(3)));
-    var listener = new StreamGuardListener(afterGrace, sessions, messages, runtime.settings, null);
+    var listener =
+        new StreamGuardListener(afterGrace, sessions, messages, runtime.settings, null, null);
 
     var picker = TestInventoryView.picker(player, 11);
     var openPicker = new InventoryOpenEvent(picker);
@@ -477,7 +529,8 @@ class AccountRuntimeTest {
     var service =
         new AccessService(
             runtime.access(players), sessions, policy, Clock.offset(clock, sinceJoin));
-    return new StreamGuardListener(service, sessions, messages, runtime.settings, null);
+    return new StreamGuardListener(
+        service, sessions, messages, runtime.settings, null, blockedRecipes);
   }
 
   private void assertItemMoves(
@@ -488,13 +541,16 @@ class AccountRuntimeTest {
     var drag = window.drag();
     guard.onInventoryDrag(drag);
     openWindow = window;
-    var recipe =
-        new PlayerRecipeBookClickEvent(
-            window.getPlayer(), NamespacedKey.minecraft("iron_ingot"), false);
-    guard.onRecipeBookClick(recipe);
+    var crafting = new ShapelessRecipe(NamespacedKey.minecraft("stick"), item);
+    for (Recipe picked : List.of(crafting, new Smelting("picked"))) {
+      var pick = new PlayerRecipeBookClickEvent(window.getPlayer(), picked, true);
+      guard.onRecipeBookClick(pick);
+      var blocked = picked == crafting ? blockedRecipes.crafting() : new Smelting("blocked");
+      assertEquals(allowed ? picked : blocked, pick.getRecipe());
+    }
     var book = new PlayerTakeLecternBookEvent(window.getPlayer(), null);
     guard.onTakeLecternBook(book);
-    for (Cancellable move : List.of(click, drag, recipe, book)) {
+    for (Cancellable move : List.of(click, drag, book)) {
       assertEquals(allowed, !move.isCancelled(), move.getClass().getSimpleName());
     }
     if (allowed) assertTrue(chat.isEmpty());
@@ -577,7 +633,8 @@ class AccountRuntimeTest {
     runtime.ledger.link(owner, account, "channel");
     var time = new AtomicLong();
     var guard =
-        new StreamGuardListener(access, sessions, messages, runtime.settings, null, time::get);
+        new StreamGuardListener(
+            access, sessions, messages, runtime.settings, null, null, time::get);
     for (UUID id : List.of(owner, guest)) {
       var chest = TestInventoryView.chest(player(id));
       for (int i = 0; i < 3; i++) {
@@ -920,7 +977,8 @@ class AccountRuntimeTest {
             (task, ticks) -> {
               assertEquals(140L, ticks);
               kicks.add(task);
-            });
+            },
+            null);
     auth.register(
         getClass().getClassLoader(),
         false,
@@ -986,7 +1044,8 @@ class AccountRuntimeTest {
             (task, ticks) -> {
               assertEquals(kickDelay == 0 ? 1L : kickDelay * 20L, ticks);
               kicks.add(task);
-            });
+            },
+            null);
 
     guard.onJoin(new PlayerJoinEvent(player(guest), (String) null));
     assertEquals(1, chat.size());
@@ -1012,7 +1071,7 @@ class AccountRuntimeTest {
     runtime.stop();
     logins = auth;
     wire(open(new BukkitSettingsReader(config)));
-    var guard = new StreamGuardListener(access, sessions, messages, runtime.settings, null);
+    var guard = new StreamGuardListener(access, sessions, messages, runtime.settings, null, null);
     auth.register(null, true, events::put, guard::onLogin, runtime::invalidate, errors::add);
 
     var handlers = new HandlerList();
@@ -1022,7 +1081,13 @@ class AccountRuntimeTest {
       handlers.register(
           new RegisteredListener(
               listener,
-              EventExecutor.create(method, PlayerJoinEvent.class),
+              (target, joined) -> {
+                try {
+                  method.invoke(target, joined);
+                } catch (ReflectiveOperationException failure) {
+                  throw new EventException(failure);
+                }
+              },
               handler.priority(),
               plugin,
               handler.ignoreCancelled()));

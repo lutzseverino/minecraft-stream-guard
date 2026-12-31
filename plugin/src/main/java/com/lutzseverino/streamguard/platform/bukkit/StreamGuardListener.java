@@ -1,6 +1,5 @@
 package com.lutzseverino.streamguard.platform.bukkit;
 
-import com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent;
 import com.lutzseverino.streamguard.application.AccessService;
 import com.lutzseverino.streamguard.application.SessionRegistry;
 import com.lutzseverino.streamguard.config.StreamGuardSettings;
@@ -19,7 +18,6 @@ import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
-import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -43,6 +41,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRecipeBookClickEvent;
 import org.bukkit.event.player.PlayerTakeLecternBookEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.projectiles.ProjectileSource;
@@ -57,14 +56,23 @@ public final class StreamGuardListener implements Listener {
   private final BukkitMessages messages;
   private final StreamGuardSettings settings;
   private final BiConsumer<Runnable, Long> schedule;
+  private final BlockedRecipes blockedRecipes;
 
   public StreamGuardListener(
       AccessService accessService,
       SessionRegistry sessionRegistry,
       BukkitMessages messages,
       StreamGuardSettings settings,
-      BiConsumer<Runnable, Long> schedule) {
-    this(accessService, sessionRegistry, messages, settings, schedule, System::nanoTime);
+      BiConsumer<Runnable, Long> schedule,
+      BlockedRecipes blockedRecipes) {
+    this(
+        accessService,
+        sessionRegistry,
+        messages,
+        settings,
+        schedule,
+        blockedRecipes,
+        System::nanoTime);
   }
 
   public StreamGuardListener(
@@ -73,6 +81,7 @@ public final class StreamGuardListener implements Listener {
       BukkitMessages messages,
       StreamGuardSettings settings,
       BiConsumer<Runnable, Long> schedule,
+      BlockedRecipes blockedRecipes,
       LongSupplier nanoTime) {
     this.nanoTime = nanoTime;
     this.accessService = accessService;
@@ -80,6 +89,7 @@ public final class StreamGuardListener implements Listener {
     this.messages = messages;
     this.settings = settings;
     this.schedule = schedule;
+    this.blockedRecipes = blockedRecipes;
   }
 
   // LinkSessions authenticates online-mode joins at MONITOR and needs the join time.
@@ -177,34 +187,36 @@ public final class StreamGuardListener implements Listener {
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
   public void onInventoryClick(InventoryClickEvent event) {
-    guardItemMove(event.getWhoClicked(), event.getInventory(), event);
+    guardItemMove(event.getWhoClicked(), event.getInventory(), () -> event.setCancelled(true));
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
   public void onInventoryDrag(InventoryDragEvent event) {
-    guardItemMove(event.getWhoClicked(), event.getInventory(), event);
+    guardItemMove(event.getWhoClicked(), event.getInventory(), () -> event.setCancelled(true));
   }
 
-  @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+  @EventHandler(priority = EventPriority.HIGH)
   public void onRecipeBookClick(PlayerRecipeBookClickEvent event) {
     Player player = event.getPlayer();
-    guardItemMove(player, player.getOpenInventory().getTopInventory(), event);
+    guardItemMove(
+        player, player.getOpenInventory().getTopInventory(), () -> blockedRecipes.block(event));
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
   public void onTakeLecternBook(PlayerTakeLecternBookEvent event) {
     Player player = event.getPlayer();
-    guardItemMove(player, player.getOpenInventory().getTopInventory(), event);
+    guardItemMove(
+        player, player.getOpenInventory().getTopInventory(), () -> event.setCancelled(true));
   }
 
-  private void guardItemMove(Entity entity, Inventory window, Cancellable event) {
+  private void guardItemMove(Entity entity, Inventory window, Cancellation cancellation) {
     if (isProviderPicker(window) || !(entity instanceof Player player)) {
       return;
     }
-    cancelIfDenied(player, GuardedAction.INVENTORY_CLICK, () -> event.setCancelled(true));
+    cancelIfDenied(player, GuardedAction.INVENTORY_CLICK, cancellation);
     // Access can end while a window is open. A player's own inventory is never opened as one.
-    if (!event.isCancelled() && window.getType() != InventoryType.CRAFTING) {
-      cancelIfDenied(player, openAction(window), () -> event.setCancelled(true));
+    if (window.getType() != InventoryType.CRAFTING) {
+      cancelIfDenied(player, openAction(window), cancellation);
     }
   }
 

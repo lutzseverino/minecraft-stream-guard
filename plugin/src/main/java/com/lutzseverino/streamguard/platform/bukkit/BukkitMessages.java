@@ -8,8 +8,7 @@ import org.bukkit.entity.Player;
 /** Read the recipient's current language, including for replies delivered later. */
 public record BukkitMessages(MessageService catalog) {
   String locale(CommandSender recipient) {
-    return catalog.clientLocale(
-        recipient instanceof Player player ? player.locale().toString() : "");
+    return catalog.clientLocale(recipient instanceof Player player ? player.getLocale() : "");
   }
 
   String template(CommandSender recipient, String key) {

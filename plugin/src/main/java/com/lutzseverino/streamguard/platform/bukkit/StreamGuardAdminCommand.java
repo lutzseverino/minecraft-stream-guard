@@ -19,6 +19,7 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
+@SuppressWarnings("deprecation")
 public final class StreamGuardAdminCommand implements CommandExecutor, TabCompleter {
 
   private final BukkitAccounts accounts;
