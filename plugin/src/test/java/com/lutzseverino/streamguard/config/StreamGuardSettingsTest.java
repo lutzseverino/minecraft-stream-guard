@@ -60,7 +60,8 @@ final class StreamGuardSettingsTest {
     try (var input = getClass().getResourceAsStream("/config.yml")) {
       config.load(new InputStreamReader(input, StandardCharsets.UTF_8));
     }
-    var spanish = picker(config, lang, "fr-FR", false);
+    assertTrue(picker(config, lang, "fr-FR", false).title().contains("Choose"));
+    var spanish = picker(config, lang, "es-ES", false);
     assertTrue(spanish.title().contains("Elige"));
     assertTrue(spanish.cancel().name().contains("Cancelar"));
     assertTrue(spanish.cancel().lore().get(0).contains("Cerrar"));

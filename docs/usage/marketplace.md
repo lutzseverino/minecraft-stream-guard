@@ -74,7 +74,7 @@ grants a persistent bypass.
 - `bypass.ops-bypass-by-default` lets operators skip enforcement and is on by default, so test with a
   player who is not an operator.
 - `language.default-locale` sets the language for the console and for players whose Minecraft language
-  is not English, Spanish, or Catalan. It defaults to Spanish (`es_ES`); use `en_US` for English.
+  is not English, Spanish, or Catalan. It defaults to English (`en_US`).
   Other players see messages in their own language.
 
 Each state can independently allow or block movement, chat, commands, and kick-on-join. Scheduled
