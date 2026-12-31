@@ -13,7 +13,7 @@ players prove a channel is theirs by signing in with Twitch or Google.
 
 ## Server Target
 
-- Paper `1.20.1+` (Spigot is not supported)
+- Paper/Spigot `1.20.1+`
 - Java `17+`
 - Classic `plugin.yml`
 - No NMS or CraftBukkit internals

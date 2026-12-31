@@ -192,6 +192,7 @@ public final class BukkitAccounts {
         Map.of("command", command, "player", args[4], "account", account.displayName()));
   }
 
+  @SuppressWarnings("deprecation")
   private static UUID resolve(CommandSender sender, String value) {
     try {
       UUID id = UUID.fromString(value);
@@ -205,8 +206,8 @@ public final class BukkitAccounts {
     if (online != null) {
       return online.getUniqueId();
     }
-    var known = sender.getServer().getOfflinePlayerIfCached(value);
-    return known != null && known.hasPlayedBefore() ? known.getUniqueId() : null;
+    var known = sender.getServer().getOfflinePlayer(value);
+    return known.hasPlayedBefore() ? known.getUniqueId() : null;
   }
 
   public static OAuthLinking.Listener notifications(

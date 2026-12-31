@@ -19,6 +19,7 @@ import com.lutzseverino.streamguard.i18n.MessageService;
 import com.lutzseverino.streamguard.infrastructure.TwitchStreamVerificationProvider;
 import com.lutzseverino.streamguard.infrastructure.YamlPlayerAccessRepository;
 import com.lutzseverino.streamguard.infrastructure.YouTubeStreamVerificationProvider;
+import com.lutzseverino.streamguard.platform.bukkit.BlockedRecipes;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitAccounts;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitLiveFeedServer;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitMessages;
@@ -46,6 +47,7 @@ import org.bukkit.scheduler.BukkitTask;
 public final class StreamGuardPlugin extends JavaPlugin {
 
   private final Clock clock = Clock.systemUTC();
+  private BlockedRecipes blockedRecipes;
   private LinkSessions logins;
   private boolean warnedOffline;
   private AccountRuntime runtime;
@@ -63,6 +65,7 @@ public final class StreamGuardPlugin extends JavaPlugin {
     repository = new YamlPlayerAccessRepository(new File(getDataFolder(), "data.yml"), getLogger());
     sessionRegistry = new SessionRegistry(clock);
     logins = new LinkSessions();
+    blockedRecipes = BlockedRecipes.create(getServer());
     wire();
     getLogger().info("StreamGuard initialized.");
   }
@@ -144,7 +147,8 @@ public final class StreamGuardPlugin extends JavaPlugin {
             sessionRegistry,
             messages,
             settings,
-            (task, ticks) -> getServer().getScheduler().runTaskLater(this, task, ticks));
+            (task, ticks) -> getServer().getScheduler().runTaskLater(this, task, ticks),
+            blockedRecipes);
     BukkitAccounts accounts =
         wireAccounts(messages, providerRegistry, verificationRunner, liveFeedService, guard);
     onboardingFlow =
