@@ -25,4 +25,6 @@ declare `embed.videoId` or `embed.channelId`.
 - YouTube video IDs may be inferred from watch, short, and live URLs.
 - Missing `updatedAt` values are replaced with the client's current timestamp.
 - The site polls every 30 seconds by default.
+- A request without a complete response after 10 seconds fails. The site then
+  shows an error and polls again.
 - Production failures surface as errors; only development may use the demo feed.

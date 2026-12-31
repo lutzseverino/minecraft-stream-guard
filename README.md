@@ -18,9 +18,10 @@ with a fullscreen wall of live Twitch and YouTube streams.
 Download the plugin jar from [GitHub Releases](https://github.com/lutzseverino/minecraft-stream-guard/releases),
 place it in the server's `plugins/` directory, and start the server to generate
 `plugins/StreamGuard/config.yml`. Stop the server, configure a provider, then
-restart. For the optional wall, run `pnpm --dir site install --frozen-lockfile`
-and `pnpm --dir site build`, then serve `site/dist/` alongside the plugin so
-`/api/live` reaches its feed.
+restart. For the optional wall, enable `web.live-feed`, which is off by default.
+Run `pnpm --dir site install --frozen-lockfile` and `pnpm --dir site build`, then
+serve `site/dist/` and forward `/api/live` on the same origin to the plugin's
+feed. See [publish the live feed](docs/usage/how-to/publish-live-feed.md).
 
 ## Usage
 
@@ -29,16 +30,18 @@ status with `/stream status`. Open the deployed wall to select a live streamer.
 
 ## Components
 
-- [Plugin](plugin/README.md): installation, configuration, commands, and the
-  Maven build. Requires Paper/Spigot 1.20.1+ and Java 17+ at runtime.
-- [Site](site/README.md): installation, screenshots, and the pnpm/Vite build.
+- [Plugin](plugin/README.md): configuration, commands, and the Maven build.
+  Requires Paper/Spigot 1.20.1+ and Java 17+ at runtime.
+- [Site](site/README.md): development setup, screenshots, and the pnpm/Vite build.
   Its static `dist/` consumes the plugin's `/api/live` HTTP feed and can be
   deployed independently.
 
 > [!IMPORTANT]
-> StreamGuard checks whether a public channel is live; it does not prove that
-> the Minecraft player owns that channel. Administrators can verify ownership
-> separately.
+> By default, StreamGuard trusts players to name their own channel and only checks
+> that it is live. To make players prove a channel is theirs by signing in with
+> Twitch or Google, turn on
+> [ownership verification](docs/usage/how-to/verify-account-ownership.md). Release
+> 1.0.0 does not include it; build the plugin from source to use it.
 
 ## Development
 
