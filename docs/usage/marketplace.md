@@ -99,10 +99,8 @@ providers:
     api-key: ""
 ```
 
-YouTube links accept a channel ID, `@handle`, channel URL, or direct live/watch URL. Each check of a
-channel or handle uses one YouTube search, and Google allows 100 a day by default. One player can use
-that up in a few hours, so request more quota before relying on channel links. Direct video URLs don't
-use searches, but players must link each new stream.
+YouTube links accept a channel ID, `@handle`, channel URL, or direct live/watch URL. Channel links
+find public streams only. A direct video URL covers only that stream.
 
 Both bundled providers are disabled by default. A provider becomes linkable only after it is enabled
 with all required credentials. Set one up before opening the server: actions are blocked from the

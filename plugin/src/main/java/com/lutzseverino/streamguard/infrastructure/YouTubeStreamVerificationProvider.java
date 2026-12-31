@@ -17,32 +17,42 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Finds a channel's live video in its uploads, then rechecks that video. Search would be simpler,
+ * but Google allows only 100 searches a day by default. These calls cost 1 of 10,000 daily units
+ * each.
+ */
 public final class YouTubeStreamVerificationProvider
     implements StreamVerificationProvider, StreamMetadataProvider {
 
-  private static final Pattern YOUTUBE_WATCH_URL = Pattern.compile("[?&]v=([^&]+)");
-  private static final Pattern YOUTUBE_SHORT_URL = Pattern.compile("youtu\\.be/([^/?#]+)");
-  private static final Pattern YOUTUBE_LIVE_URL = Pattern.compile("youtube\\.com/live/([^/?#]+)");
+  // Checks share requests, so a malformed ID from one player must never reach Google.
+  private static final String VIDEO_ID = "([A-Za-z0-9_-]{11})(?![A-Za-z0-9_,-])";
+  private static final Pattern YOUTUBE_WATCH_URL = Pattern.compile("[?&]v=" + VIDEO_ID);
+  private static final Pattern YOUTUBE_SHORT_URL = Pattern.compile("youtu\\.be/" + VIDEO_ID);
+  private static final Pattern YOUTUBE_LIVE_URL = Pattern.compile("youtube\\.com/live/" + VIDEO_ID);
   private static final Pattern YOUTUBE_CHANNEL_URL =
       Pattern.compile("youtube\\.com/channel/([^/?#]+)");
   private static final Pattern YOUTUBE_HANDLE_URL = Pattern.compile("youtube\\.com/@([^/?#]+)");
+  private static final URI API = URI.create("https://www.googleapis.com/youtube/v3/");
   private static final int MAX_VIDEO_IDS_PER_REQUEST = 50;
+  private final URI api;
   private final boolean enabled;
   private final String apiKey;
   private final HttpClient httpClient;
   private final Logger logger;
-  private final Map<String, String> channelIdsByHandle = new ConcurrentHashMap<>();
+  private final Map<String, String> uploadsByChannel = new ConcurrentHashMap<>();
+  private final Map<StreamLink, LiveVideo> liveVideos = new ConcurrentHashMap<>();
 
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(8);
@@ -52,6 +62,11 @@ public final class YouTubeStreamVerificationProvider
   }
 
   public YouTubeStreamVerificationProvider(boolean enabled, String apiKey, Logger logger) {
+    this(enabled, apiKey, logger, API);
+  }
+
+  YouTubeStreamVerificationProvider(boolean enabled, String apiKey, Logger logger, URI api) {
+    this.api = api;
     this.enabled = enabled;
     this.apiKey = apiKey == null ? "" : apiKey;
     this.httpClient = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
@@ -73,255 +88,164 @@ public final class YouTubeStreamVerificationProvider
     }
 
     Map<StreamLink, VerificationResult> results = new LinkedHashMap<>();
-    Map<StreamLink, String> directVideoIds = new LinkedHashMap<>();
+    Map<StreamLink, List<String>> known = new LinkedHashMap<>();
     for (StreamLink link : links) {
-      Optional<String> videoId = videoIdFromReference(link.channel());
-      if (videoId.isPresent()) {
-        directVideoIds.put(link, videoId.get());
-      }
+      videoIdFromReference(link.channel())
+          .or(() -> Optional.ofNullable(liveVideos.get(link)).map(LiveVideo::id))
+          .ifPresent(videoId -> known.put(link, List.of(videoId)));
     }
+    checkVideos(known, results);
 
-    if (!directVideoIds.isEmpty()) {
-      verifyDirectVideoLinks(directVideoIds, results);
-    }
-
+    // A channel whose last live video ended may already be live on another one.
+    Map<StreamLink, List<String>> uploads = new LinkedHashMap<>();
     for (StreamLink link : links) {
-      if (results.containsKey(link)) {
-        continue;
-      }
-      try {
-        results.put(
-            link,
-            liveVideoForChannel(resolveChannelId(link.channel())).isPresent()
-                ? VerificationResult.live(link.providerId(), "YouTube channel is live.")
-                : VerificationResult.offline(link.providerId(), "YouTube channel is not live."));
-      } catch (IOException exception) {
-        results.put(
-            link,
-            VerificationResult.unavailable(
-                link.providerId(), "YouTube verification failed: " + exception.getMessage()));
-      } catch (InterruptedException exception) {
-        Thread.currentThread().interrupt();
-        results.put(
-            link,
-            VerificationResult.unavailable(
-                link.providerId(), "YouTube verification was interrupted."));
-      } catch (RuntimeException exception) {
-        results.put(
-            link,
-            VerificationResult.unavailable(
-                link.providerId(), "YouTube response could not be read."));
+      boolean settled =
+          results.containsKey(link)
+              && (results.get(link).live()
+                  || !results.get(link).available()
+                  || videoIdFromReference(link.channel()).isPresent());
+      if (!settled) {
+        attempt(List.of(link), results, () -> uploads.put(link, recentUploads(link.channel())));
       }
     }
+    checkVideos(uploads, results);
     return Map.copyOf(results);
   }
 
   @Override
   public Optional<LiveStreamMetadata> metadata(StreamLink link) {
-    if (!enabled || apiKey.isBlank()) {
-      return Optional.empty();
+    // Rechecks keep this current, so the live feed needs no calls of its own.
+    if (!liveVideos.containsKey(link)) {
+      VerificationResult result = verify(link);
+      if (!result.available()) {
+        logger.warning("No YouTube metadata for " + link.channel() + ". " + result.detail());
+      }
     }
+    return Optional.ofNullable(liveVideos.get(link))
+        .map(video -> metadataFromVideo(video.id(), video.details()));
+  }
+
+  private void checkVideos(
+      Map<StreamLink, List<String>> videoIds, Map<StreamLink, VerificationResult> results) {
+    attempt(
+        videoIds.keySet(),
+        results,
+        () -> {
+          Map<String, JsonObject> details =
+              videoDetails(videoIds.values().stream().flatMap(List::stream).toList());
+          videoIds.forEach(
+              (link, ids) -> {
+                Optional<LiveVideo> live =
+                    ids.stream()
+                        .filter(id -> details.containsKey(id) && isLiveVideo(details.get(id)))
+                        .findFirst()
+                        .map(id -> new LiveVideo(id, details.get(id)));
+                live.ifPresentOrElse(
+                    video -> liveVideos.put(link, video), () -> liveVideos.remove(link));
+                results.put(
+                    link,
+                    live.isPresent()
+                        ? VerificationResult.live(link.providerId(), "YouTube stream is live.")
+                        : VerificationResult.offline(
+                            link.providerId(), "YouTube stream is not live."));
+              });
+        });
+  }
+
+  private static void attempt(
+      Collection<StreamLink> links, Map<StreamLink, VerificationResult> results, Lookup lookup) {
+    String failure;
     try {
-      Optional<String> directVideoId = videoIdFromReference(link.channel());
-      if (directVideoId.isPresent()) {
-        return videoDetails(directVideoId.get())
-            .filter(YouTubeStreamVerificationProvider::isLiveVideo)
-            .map(details -> metadataFromVideo(directVideoId.get(), details, details));
-      }
-      Optional<JsonObject> liveVideo = liveVideo(link.channel());
-      if (liveVideo.isEmpty()) {
-        return Optional.empty();
-      }
-      JsonObject searchItem = liveVideo.get();
-      Optional<String> videoId = videoId(searchItem);
-      if (videoId.isEmpty()) {
-        return Optional.empty();
-      }
-      JsonObject details = videoDetails(videoId.get()).orElse(searchItem);
-      return Optional.of(metadataFromVideo(videoId.get(), searchItem, details));
-    } catch (IOException | RuntimeException exception) {
-      logger.log(
-          Level.WARNING, "YouTube metadata lookup failed for " + link.channel() + ".", exception);
-      return Optional.empty();
+      lookup.run();
+      return;
+    } catch (IOException exception) {
+      failure = "YouTube verification failed: " + exception.getMessage();
     } catch (InterruptedException exception) {
       Thread.currentThread().interrupt();
-      return Optional.empty();
+      failure = "YouTube verification was interrupted.";
+    } catch (RuntimeException exception) {
+      failure = "YouTube response could not be read.";
     }
-  }
-
-  private Optional<JsonObject> liveVideo(String reference)
-      throws IOException, InterruptedException {
-    Optional<String> videoId = videoIdFromReference(reference);
-    if (videoId.isPresent()) {
-      return videoDetails(videoId.get()).filter(YouTubeStreamVerificationProvider::isLiveVideo);
+    for (StreamLink link : links) {
+      results.put(link, VerificationResult.unavailable(link.providerId(), failure));
     }
-    return liveVideoForChannel(resolveChannelId(reference));
-  }
-
-  private Optional<JsonObject> liveVideoForChannel(String channelId)
-      throws IOException, InterruptedException {
-    URI uri =
-        URI.create(
-            "https://www.googleapis.com/youtube/v3/search"
-                + "?part=snippet"
-                + "&type=video"
-                + "&eventType=live"
-                + "&maxResults=1"
-                + "&channelId="
-                + encode(channelId)
-                + "&key="
-                + encode(apiKey));
-    HttpResponse<String> response = send(uri);
-    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-      throw new IOException("YouTube returned HTTP " + response.statusCode());
-    }
-    JsonObject body = JsonParser.parseString(response.body()).getAsJsonObject();
-    if (!body.has("items") || body.getAsJsonArray("items").isEmpty()) {
-      return Optional.empty();
-    }
-    return Optional.of(body.getAsJsonArray("items").get(0).getAsJsonObject());
-  }
-
-  private Optional<JsonObject> videoDetails(String videoId)
-      throws IOException, InterruptedException {
-    return Optional.ofNullable(videoDetails(List.of(videoId)).get(videoId));
   }
 
   private Map<String, JsonObject> videoDetails(Collection<String> videoIds)
       throws IOException, InterruptedException {
-    Map<String, String> uniqueVideoIds = new LinkedHashMap<>();
-    for (String videoId : videoIds) {
-      if (videoId != null && !videoId.isBlank()) {
-        uniqueVideoIds.putIfAbsent(videoId, videoId);
-      }
-    }
-    if (uniqueVideoIds.isEmpty()) {
-      return Map.of();
-    }
     Map<String, JsonObject> detailsByVideoId = new LinkedHashMap<>();
-    List<String> ids = List.copyOf(uniqueVideoIds.keySet());
+    List<String> ids = videoIds.stream().distinct().toList();
     for (int index = 0; index < ids.size(); index += MAX_VIDEO_IDS_PER_REQUEST) {
       List<String> chunk =
           ids.subList(index, Math.min(index + MAX_VIDEO_IDS_PER_REQUEST, ids.size()));
-      detailsByVideoId.putAll(fetchVideoDetails(chunk));
-    }
-    return Map.copyOf(detailsByVideoId);
-  }
-
-  private Map<String, JsonObject> fetchVideoDetails(List<String> videoIds)
-      throws IOException, InterruptedException {
-    URI uri =
-        URI.create(
-            "https://www.googleapis.com/youtube/v3/videos"
-                + "?part=snippet,liveStreamingDetails,statistics"
-                + "&id="
-                + encode(String.join(",", videoIds))
-                + "&key="
-                + encode(apiKey));
-    HttpResponse<String> response = send(uri);
-    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-      throw new IOException("YouTube video lookup returned HTTP " + response.statusCode());
-    }
-    JsonObject body = JsonParser.parseString(response.body()).getAsJsonObject();
-    if (!body.has("items") || body.getAsJsonArray("items").isEmpty()) {
-      return Map.of();
-    }
-    Map<String, JsonObject> detailsByVideoId = new LinkedHashMap<>();
-    for (int index = 0; index < body.getAsJsonArray("items").size(); index++) {
-      JsonObject item = body.getAsJsonArray("items").get(index).getAsJsonObject();
-      string(item, "id").ifPresent(videoId -> detailsByVideoId.put(videoId, item));
-    }
-    return Map.copyOf(detailsByVideoId);
-  }
-
-  private String resolveChannelId(String configuredChannel)
-      throws IOException, InterruptedException {
-    String channel = configuredChannel.trim();
-    Optional<String> channelIdFromUrl = channelIdFromUrl(channel);
-    if (channelIdFromUrl.isPresent()) {
-      return channelIdFromUrl.get();
-    }
-    Optional<String> handleFromUrl = handleFromUrl(channel);
-    if (handleFromUrl.isPresent()) {
-      channel = "@" + handleFromUrl.get();
-    }
-    if (!channel.startsWith("@")) {
-      return channel;
-    }
-    String cachedChannelId = channelIdsByHandle.get(channel);
-    if (cachedChannelId != null) {
-      return cachedChannelId;
-    }
-    URI uri =
-        URI.create(
-            "https://www.googleapis.com/youtube/v3/channels"
-                + "?part=id"
-                + "&forHandle="
-                + encode(channel.substring(1))
-                + "&key="
-                + encode(apiKey));
-    HttpResponse<String> response = send(uri);
-    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-      throw new IOException("handle lookup returned HTTP " + response.statusCode());
-    }
-    JsonObject body = JsonParser.parseString(response.body()).getAsJsonObject();
-    if (!body.has("items") || body.getAsJsonArray("items").isEmpty()) {
-      throw new IOException("handle was not found");
-    }
-    String channelId =
-        body.getAsJsonArray("items").get(0).getAsJsonObject().get("id").getAsString();
-    channelIdsByHandle.put(channel, channelId);
-    return channelId;
-  }
-
-  private HttpResponse<String> send(URI uri) throws IOException, InterruptedException {
-    HttpRequest request = HttpRequest.newBuilder(uri).timeout(REQUEST_TIMEOUT).GET().build();
-    return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-  }
-
-  private void verifyDirectVideoLinks(
-      Map<StreamLink, String> directVideoIds, Map<StreamLink, VerificationResult> results) {
-    try {
-      Map<String, JsonObject> detailsByVideoId = videoDetails(directVideoIds.values());
-      for (Map.Entry<StreamLink, String> entry : directVideoIds.entrySet()) {
-        JsonObject details = detailsByVideoId.get(entry.getValue());
-        results.put(
-            entry.getKey(),
-            details != null && isLiveVideo(details)
-                ? VerificationResult.live(entry.getKey().providerId(), "YouTube stream is live.")
-                : VerificationResult.offline(
-                    entry.getKey().providerId(), "YouTube stream is not live."));
+      for (JsonObject video :
+          items("videos?part=snippet,liveStreamingDetails&id=" + encode(String.join(",", chunk)))) {
+        string(video, "id").ifPresent(videoId -> detailsByVideoId.put(videoId, video));
       }
-    } catch (IOException exception) {
-      directVideoIds
-          .keySet()
-          .forEach(
-              link ->
-                  results.put(
-                      link,
-                      VerificationResult.unavailable(
-                          link.providerId(),
-                          "YouTube verification failed: " + exception.getMessage())));
-    } catch (InterruptedException exception) {
-      Thread.currentThread().interrupt();
-      directVideoIds
-          .keySet()
-          .forEach(
-              link ->
-                  results.put(
-                      link,
-                      VerificationResult.unavailable(
-                          link.providerId(), "YouTube verification was interrupted.")));
-    } catch (RuntimeException exception) {
-      directVideoIds
-          .keySet()
-          .forEach(
-              link ->
-                  results.put(
-                      link,
-                      VerificationResult.unavailable(
-                          link.providerId(), "YouTube response could not be read.")));
     }
+    return detailsByVideoId;
+  }
+
+  private List<String> recentUploads(String reference) throws IOException, InterruptedException {
+    String uploads = uploadsPlaylist(reference);
+    if (uploads == null) {
+      return List.of();
+    }
+    return items("playlistItems?part=contentDetails&maxResults=50&playlistId=" + encode(uploads))
+        .stream()
+        .flatMap(item -> object(item, "contentDetails").stream())
+        .flatMap(details -> string(details, "videoId").stream())
+        .toList();
+  }
+
+  /** The playlist never changes for a channel. Null when YouTube does not know the channel. */
+  private String uploadsPlaylist(String reference) throws IOException, InterruptedException {
+    String channel = reference.trim();
+    channel =
+        channelIdFromUrl(channel)
+            .or(() -> handleFromUrl(reference).map(handle -> "@" + handle))
+            .orElse(channel);
+    String known = uploadsByChannel.get(channel);
+    if (known != null) {
+      return known;
+    }
+    String filter =
+        channel.startsWith("@")
+            ? "&forHandle=" + encode(channel.substring(1))
+            : "&id=" + encode(channel);
+    Optional<String> uploads =
+        items("channels?part=contentDetails" + filter).stream()
+            .findFirst()
+            .flatMap(item -> object(item, "contentDetails"))
+            .flatMap(details -> object(details, "relatedPlaylists"))
+            .flatMap(playlists -> string(playlists, "uploads"));
+    if (uploads.isPresent()) {
+      uploadsByChannel.put(channel, uploads.get());
+    }
+    return uploads.orElse(null);
+  }
+
+  private List<JsonObject> items(String request) throws IOException, InterruptedException {
+    HttpRequest get =
+        HttpRequest.newBuilder(api.resolve(request + "&key=" + encode(apiKey)))
+            .timeout(REQUEST_TIMEOUT)
+            .GET()
+            .build();
+    HttpResponse<String> response = httpClient.send(get, HttpResponse.BodyHandlers.ofString());
+    // A channel that never uploaded has no playlist yet.
+    if (response.statusCode() == 404) {
+      return List.of();
+    }
+    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+      throw new IOException("YouTube returned HTTP " + response.statusCode());
+    }
+    JsonObject body = JsonParser.parseString(response.body()).getAsJsonObject();
+    if (!body.has("items")) {
+      return List.of();
+    }
+    List<JsonObject> items = new ArrayList<>();
+    body.getAsJsonArray("items").forEach(item -> items.add(item.getAsJsonObject()));
+    return items;
   }
 
   private static Map<StreamLink, VerificationResult> offlineResults(
@@ -337,10 +261,8 @@ public final class YouTubeStreamVerificationProvider
     return URLEncoder.encode(value, StandardCharsets.UTF_8);
   }
 
-  static LiveStreamMetadata metadataFromVideo(
-      String videoId, JsonObject searchItem, JsonObject details) {
-    JsonObject snippet =
-        object(details, "snippet").or(() -> object(searchItem, "snippet")).orElse(new JsonObject());
+  static LiveStreamMetadata metadataFromVideo(String videoId, JsonObject details) {
+    JsonObject snippet = object(details, "snippet").orElse(new JsonObject());
     JsonObject liveStreamingDetails =
         object(details, "liveStreamingDetails").orElse(new JsonObject());
     return new LiveStreamMetadata(
@@ -352,19 +274,11 @@ public final class YouTubeStreamVerificationProvider
         "https://youtube.com/watch?v=" + videoId);
   }
 
-  private static Optional<String> videoId(JsonObject searchItem) {
-    return object(searchItem, "id").flatMap(id -> string(id, "videoId"));
-  }
-
   private static boolean isLiveVideo(JsonObject video) {
-    Optional<String> broadcastState =
-        object(video, "snippet").flatMap(snippet -> string(snippet, "liveBroadcastContent"));
-    if (broadcastState.filter("live"::equalsIgnoreCase).isPresent()) {
-      return true;
-    }
-    Optional<JsonObject> liveDetails = object(video, "liveStreamingDetails");
-    return liveDetails.flatMap(details -> string(details, "actualStartTime")).isPresent()
-        && liveDetails.flatMap(details -> string(details, "actualEndTime")).isEmpty();
+    return object(video, "snippet")
+        .flatMap(snippet -> string(snippet, "liveBroadcastContent"))
+        .filter("live"::equals)
+        .isPresent();
   }
 
   private static Optional<String> videoIdFromReference(String value) {
@@ -430,5 +344,12 @@ public final class YouTubeStreamVerificationProvider
     } catch (DateTimeParseException exception) {
       return Optional.empty();
     }
+  }
+
+  private record LiveVideo(String id, JsonObject details) {}
+
+  @FunctionalInterface
+  private interface Lookup {
+    void run() throws IOException, InterruptedException;
   }
 }
