@@ -8,6 +8,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 public record StreamGuardSettings(
     Language language,
@@ -141,27 +142,24 @@ public record StreamGuardSettings(
                           .stream())
               .toList();
       return new ProviderPicker(
-          reader.string(
-              "onboarding.provider-picker.title", "<dark_gray>Choose stream provider</dark_gray>"),
+          reader.string("onboarding.provider-picker.title", null),
           Math.max(1, Math.min(6, reader.integer("onboarding.provider-picker.rows", 3))),
           reader.bool("onboarding.provider-picker.fill-empty-slots", true),
-          GuiItem.load(
-              reader,
-              "onboarding.provider-picker.filler",
-              "GRAY_STAINED_GLASS_PANE",
-              " ",
-              List.of(),
-              0,
-              false),
-          GuiItem.load(
-              reader,
-              "onboarding.provider-picker.cancel",
-              "BARRIER",
-              "<red>Cancel</red>",
-              List.of(),
-              22,
-              false),
+          GuiItem.load(reader, "onboarding.provider-picker.filler", "GRAY_STAINED_GLASS_PANE", 0),
+          GuiItem.load(reader, "onboarding.provider-picker.cancel", "BARRIER", 22),
           providers);
+    }
+
+    public ProviderPicker withDefaults(Function<String, String> text, boolean ownership) {
+      return new ProviderPicker(
+          title == null ? text.apply("stream.setup.picker.title") : title,
+          rows,
+          fillEmptySlots,
+          filler.withDefaults(" ", List.of()),
+          cancel.withDefaults(
+              text.apply("stream.setup.picker.cancel.name"),
+              text.apply("stream.setup.picker.cancel.lore").lines().toList()),
+          providers.stream().map(button -> button.withDefaults(text, ownership)).toList());
     }
 
     public ProviderPicker {
@@ -177,15 +175,28 @@ public record StreamGuardSettings(
           providerId,
           reader.bool(path + ".enabled", true),
           Math.max(0, reader.integer(path + ".slot", 0)),
-          reader.string(path + ".input-hint", providerId.displayName()),
-          GuiItem.load(
-              reader,
-              path,
-              "PAPER",
-              "<aqua>" + providerId.displayName() + "</aqua>",
-              List.of(),
-              0,
-              false));
+          reader.string(path + ".input-hint", null),
+          GuiItem.load(reader, path, "PAPER", 0));
+    }
+
+    private ProviderButton withDefaults(Function<String, String> text, boolean ownership) {
+      String key = "stream.setup.picker." + providerId.value();
+      boolean bundled =
+          providerId.equals(StreamProviderId.TWITCH) || providerId.equals(StreamProviderId.YOUTUBE);
+      String hint = bundled ? text.apply(key + ".input-hint") : providerId.displayName();
+      String name = bundled ? text.apply(key + ".name") : "<aqua>{platform}</aqua>";
+      List<String> lore = List.of();
+      if (ownership) {
+        lore = List.of(text.apply("stream.link.button").replace("{provider}", "{platform}"));
+      } else if (bundled) {
+        lore = text.apply(key + ".lore").lines().toList();
+      }
+      return new ProviderButton(
+          providerId,
+          enabled,
+          slot,
+          inputHint == null ? hint : inputHint,
+          item.withDefaults(name, lore));
     }
   }
 
@@ -197,28 +208,29 @@ public record StreamGuardSettings(
       int customModelData,
       boolean glow) {
     private static GuiItem load(
-        SettingsReader reader,
-        String path,
-        String defaultMaterial,
-        String defaultName,
-        List<String> defaultLore,
-        int defaultSlot,
-        boolean defaultGlow) {
-      List<String> lore = reader.stringList(path + ".lore");
-      if (lore.isEmpty() && !defaultLore.isEmpty()) {
-        lore = defaultLore;
-      }
+        SettingsReader reader, String path, String defaultMaterial, int defaultSlot) {
       return new GuiItem(
           reader.string(path + ".material", defaultMaterial),
-          reader.string(path + ".name", defaultName),
-          lore,
+          reader.string(path + ".name", null),
+          reader.keys(path).contains("lore") ? reader.stringList(path + ".lore") : null,
           Math.max(0, reader.integer(path + ".slot", defaultSlot)),
           Math.max(0, reader.integer(path + ".custom-model-data", 0)),
-          reader.bool(path + ".glow", defaultGlow));
+          reader.bool(path + ".glow", false));
+    }
+
+    private GuiItem withDefaults(String defaultName, List<String> defaultLore) {
+      return new GuiItem(
+          material,
+          name == null ? defaultName : name,
+          lore == null ? defaultLore : lore,
+          slot,
+          customModelData,
+          glow);
     }
 
     public GuiItem {
-      lore = List.copyOf(lore);
+      // An explicit empty list suppresses the translated description.
+      if (lore != null) lore = List.copyOf(lore);
     }
   }
 

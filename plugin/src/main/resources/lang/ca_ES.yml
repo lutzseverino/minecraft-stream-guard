@@ -1,4 +1,5 @@
 stream:
+  usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Fes servir <aqua>/{label} setup</aqua>, <aqua>/{label} status</aqua>, <aqua>/{label} link twitch|youtube canal</aqua>, <aqua>/{label} verify</aqua> o <aqua>/{label} cancel</aqua>.</white>"
   link:
     start: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Obre aquest enllaç per vincular el teu compte de <aqua>{provider}</aqua>: <aqua>{url}</aqua>\nCaduca en 10 minuts i deixa de valer si surts del servidor.</white>"
     expired: "<dark_gray>[<red>-</red>]</dark_gray> <white>L'enllaç ha caducat. Escriu <aqua>{command}</aqua> per començar de nou.</white>"
@@ -24,6 +25,74 @@ stream:
     empty: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Encara no tens cap compte verificat. Escriu <aqua>{command}</aqua> per començar.</white>"
     usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Fes servir /stream setup, status, link <provider>, unlink <provider> o verify.</white>"
     admin-usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Fes servir /streamguard share add/remove <proveïdor> <propietari> <jugador> o /streamguard unlink <jugador> <proveïdor>.</white>"
+    saved: "<dark_gray>[<green>+</green>]</dark_gray> <white>Has vinculat el canal <aqua>{channel}</aqua> de <aqua>{platform}</aqua>. S'ha desat la vinculació.</white>"
+    invalid-platform: "<dark_gray>[<red>-</red>]</dark_gray> <white>Tria twitch o youtube.</white>"
+    unsupported-platform: "<dark_gray>[<red>-</red>]</dark_gray> <white>No es poden vincular comptes de {platform} amb la configuració actual.</white>"
+  setup:
+    picker:
+      title: "<dark_gray>Tria una plataforma</dark_gray>"
+      cancel:
+        name: "<red>Cancel·la</red>"
+        lore: "<gray>Tanca el menú.</gray>"
+      twitch:
+        name: "<light_purple>Twitch</light_purple>"
+        lore: "<gray>Fes clic per escriure el teu nom d’usuari de Twitch.</gray>\n<dark_gray>Exemple: canal</dark_gray>"
+        input-hint: "el teu nom d’usuari"
+      youtube:
+        name: "<red>YouTube</red>"
+        lore: "<gray>Fes clic per escriure l’ID o l’identificador del teu canal de YouTube.</gray>\n<dark_gray>Exemple: @canal</dark_gray>"
+        input-hint: "l’ID del canal o l’@identificador"
+    disabled: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>El menú de vinculació està desactivat. Fes servir <aqua>/stream link twitch|youtube canal</aqua>.</white>"
+    no-providers: "<dark_gray>[<red>-</red>]</dark_gray> <white>Ara mateix no hi ha cap plataforma disponible.</white>"
+    input:
+      prompt: "<dark_gray>[<aqua>?</aqua>]</dark_gray> <white>Escriu al xat <aqua>{input_hint}</aqua> de <aqua>{platform}</aqua>. Escriu <red>{cancel}</red> per cancel·lar.</white>"
+      empty: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>El missatge era buit. Escriu <aqua>{input_hint}</aqua> o escriu <red>{cancel}</red> per cancel·lar.</white>"
+      too-long: "<dark_gray>[<red>-</red>]</dark_gray> <white>El text és massa llarg. Escriu com a màxim <aqua>{max}</aqua> caràcters.</white>"
+      cancelled: "<dark_gray>[<red>-</red>]</dark_gray> <white>S'ha cancel·lat la vinculació del canal.</white>"
+      expired: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>La vinculació ha caducat. Torna-ho a provar amb <aqua>/stream setup</aqua>.</white>"
+      none: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>No tens cap vinculació en curs.</white>"
+  verify:
+    started: "<dark_gray>[<aqua>...</aqua>]</dark_gray> <white>Estem comprovant si el canal vinculat emet en directe.</white>"
+  locked:
+    grace: "<white>Pots jugar <aqua>{seconds} s</aqua> més mentre et prepares.</white>"
+    interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Has d'emetre en directe per interactuar amb el món.</white>"
+    unlinked:
+      join: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per jugar aquí has d'emetre en directe. Vincula el teu compte amb <aqua>/stream setup</aqua> i comença a emetre.</white>"
+      interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per interactuar amb el món, vincula el teu compte amb <aqua>/stream setup</aqua>.</white>"
+      movement: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per moure't, vincula el teu compte amb <aqua>/stream setup</aqua>.</white>"
+      chat: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per xatejar, vincula el teu compte amb <aqua>/stream setup</aqua>.</white>"
+      command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per fer servir aquesta ordre, vincula el teu compte amb <aqua>/stream setup</aqua>.</white>"
+      kick: "<gold>StreamGuard</gold>\n<white>Vincula el teu compte abans d'entrar en aquest servidor.</white>"
+    not-live:
+      join: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Ja tens el compte vinculat. Per jugar aquí, comença a emetre en directe i escriu <aqua>/stream verify</aqua>.</white>"
+      interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per interactuar amb el món, emet en directe i escriu <aqua>/stream verify</aqua>.</white>"
+      movement: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per moure't, emet en directe i escriu <aqua>/stream verify</aqua>.</white>"
+      chat: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per xatejar, emet en directe i escriu <aqua>/stream verify</aqua>.</white>"
+      command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per fer servir aquesta ordre, emet en directe i escriu <aqua>/stream verify</aqua>.</white>"
+      kick: "<gold>StreamGuard</gold>\n<white>Has d'emetre en directe abans d'entrar en aquest servidor.</white>"
+  live: "<dark_gray>[<green>+</green>]</dark_gray> <white>Hem trobat un directe a <aqua>{platform}</aqua>. Ja pots interactuar amb el món.</white>"
+  not-live: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>El teu compte està vinculat, però encara no hem trobat cap directe. Detall: <gray>{detail}</gray> Comença a emetre i escriu <aqua>/stream verify</aqua> o espera la propera comprovació.</white>"
+  not-checked: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>El teu compte està vinculat, però encara no hem comprovat si emets en directe. Escriu <aqua>/stream verify</aqua>.</white>"
+  unlinked: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Encara no tens cap compte vinculat. Escriu <aqua>/stream setup</aqua> o <aqua>/stream link twitch|youtube canal</aqua>.</white>"
+  verified: "<dark_gray>[<green>+</green>]</dark_gray> <white>Directe verificat a <aqua>{platform}</aqua>. Ja pots jugar.</white>"
+  unverified: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Encara no hem trobat cap directe. Escriu <aqua>/stream verify</aqua> després de començar a emetre.</white>"
+
+admin:
+  usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Fes servir <aqua>/{label} status jugador</aqua>, <aqua>/{label} bypass grant jugador [durada] [motiu]</aqua>, <aqua>/{label} bypass remove jugador</aqua>, <aqua>/{label} verify jugador [motiu]</aqua> o <aqua>/{label} reload</aqua>.</white>"
+  status: "<dark_gray>[<green>+</green>]</dark_gray> <white>{player}: <aqua>{state}</aqua>.</white>"
+  bypass:
+    granted: "<dark_gray>[<green>+</green>]</dark_gray> <white>Un administrador t'ha concedit una excepció. Ja pots jugar sense emetre en directe.</white>"
+    added: "<dark_gray>[<green>+</green>]</dark_gray> <white>Has concedit una excepció a <aqua>{player}</aqua>.</white>"
+    removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Has retirat l'excepció de <aqua>{player}</aqua>.</white>"
+    temporary-disabled: "<dark_gray>[<red>-</red>]</dark_gray> <white>Les excepcions temporals estan desactivades.</white>"
+    too-long: "<dark_gray>[<red>-</red>]</dark_gray> <white>Les excepcions temporals no poden superar els <aqua>{minutes}</aqua> minuts.</white>"
+  verify:
+    added: "<dark_gray>[<green>+</green>]</dark_gray> <white>Has verificat el directe de <aqua>{player}</aqua>.</white>"
+    removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Has retirat la verificació del directe de <aqua>{player}</aqua>.</white>"
+
+system:
+  reloaded: "<dark_gray>[<green>+</green>]</dark_gray> <white>S'ha tornat a carregar StreamGuard.</white>"
+  no-permission: "<dark_gray>[<red>-</red>]</dark_gray> <white>No tens permís.</white>"
 
 web:
   confirmation: "Vincularàs el teu compte de {provider} al jugador de Minecraft {player}."

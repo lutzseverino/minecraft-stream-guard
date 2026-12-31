@@ -5,12 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.lutzseverino.streamguard.domain.StreamProviderId;
+import com.lutzseverino.streamguard.i18n.MessageService;
+import com.lutzseverino.streamguard.platform.bukkit.BukkitSettingsReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class StreamGuardSettingsTest {
 
@@ -34,6 +41,59 @@ final class StreamGuardSettingsTest {
     assertEquals("Minecraft", discord.option("activity-name"));
     assertFalse(settings.providers().get(StreamProviderId.TWITCH).enabled());
     assertEquals("abc", settings.providers().get(StreamProviderId.TWITCH).option("client-id"));
+  }
+
+  @Test
+  void shippedPickerFollowsPluginLanguageUnlessTextIsConfigured(@TempDir Path lang)
+      throws Exception {
+    var config = new YamlConfiguration();
+    try (var input = getClass().getResourceAsStream("/config.yml")) {
+      config.load(new InputStreamReader(input, StandardCharsets.UTF_8));
+    }
+    var spanish = picker(config, lang, false);
+    assertTrue(spanish.title().contains("Elige"));
+    assertTrue(spanish.cancel().name().contains("Cancelar"));
+    assertTrue(spanish.cancel().lore().get(0).contains("Cerrar"));
+    var twitch = spanish.providers().get(0);
+    assertTrue(twitch.item().name().contains("Twitch"));
+    assertTrue(twitch.item().lore().get(0).contains("Haz clic"));
+    assertTrue(twitch.item().lore().get(1).contains("Ejemplo"));
+    assertEquals("nombre de usuario", twitch.inputHint());
+    assertTrue(spanish.providers().get(1).inputHint().contains("identificador"));
+    assertTrue(
+        picker(config, lang, true).providers().get(0).item().lore().get(0).contains("verificar"));
+    config.set("language.default-locale", "en_US");
+    assertTrue(picker(config, lang, false).title().contains("Choose"));
+    config.set("language.default-locale", "ca_ES");
+    assertTrue(picker(config, lang, false).title().contains("Tria"));
+
+    String path = "onboarding.provider-picker.";
+    config.set(path + "title", "<gold>Pick</gold>");
+    config.set(path + "cancel.name", "Back");
+    config.set(path + "cancel.lore", List.of());
+    config.set(path + "providers.twitch.name", "Custom");
+    config.set(path + "providers.twitch.lore", List.of("First", "Second"));
+    config.set(path + "providers.twitch.input-hint", "Login");
+    for (boolean ownership : List.of(false, true)) {
+      var custom = picker(config, lang, ownership);
+      assertEquals("<gold>Pick</gold>", custom.title());
+      assertEquals("Back", custom.cancel().name());
+      assertTrue(custom.cancel().lore().isEmpty());
+      var button = custom.providers().get(0);
+      assertEquals("Custom", button.item().name());
+      assertEquals(List.of("First", "Second"), button.item().lore());
+      assertEquals("Login", button.inputHint());
+    }
+  }
+
+  private StreamGuardSettings.ProviderPicker picker(
+      YamlConfiguration config, Path lang, boolean ownership) {
+    var settings = StreamGuardSettings.load(new BukkitSettingsReader(config));
+    var messages = new MessageService(lang.toFile(), settings.language().defaultLocale(), "en_US");
+    return settings
+        .onboarding()
+        .providerPicker()
+        .withDefaults(messages::defaultTemplate, ownership);
   }
 
   @Test

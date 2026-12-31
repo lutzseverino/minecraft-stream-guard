@@ -10,8 +10,11 @@ nominations are ignored and `StreamService.link` throws `IllegalStateException`.
 
 In ownership mode, `SessionRegistry` tracks join grace only. Until login and
 after logout, `EffectiveAccess` returns an empty player record and ignores
-permission bypasses and revocation allowances. The listener evaluates join
-kicks at login and checks the same login again before kicking.
+permission bypasses and revocation allowances. The listener records the join
+time at `HIGHEST` priority before `LinkSessions` authenticates online-mode
+joins at `MONITOR`. At login it uses the same access
+state for the entry message and join kick, then checks the same login again
+before kicking. Time spent logging in counts against join grace.
 `StreamService.storedStatus` lets operators inspect the saved state even
 when the player is offline.
 

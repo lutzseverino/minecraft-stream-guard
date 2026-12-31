@@ -50,7 +50,7 @@ access through Twitch or Google, follow
 ## Review the Game Policy
 
 The default policy allows unverified players to move, chat, and use commands but
-blocks world-affecting actions. Review `enforcement.unlinked`,
+blocks world-affecting actions after 120 seconds. Review `enforcement.unlinked`,
 `enforcement.not-live`, and every value under `enforcement.blocked-actions`
 before opening the server to players.
 
@@ -63,13 +63,17 @@ if either state disables general command use.
 
 ## Verify the Setup
 
-1. Start the server and join as a player.
+1. Start the server and join as a new player without operator or bypass
+   permissions. Check that chat explains the live stream requirement, shows
+   the time available to play if any, and suggests `/stream setup`.
 2. Run `/stream setup` and choose an enabled provider.
 3. Enter the requested channel reference in chat, or run
    `/stream link twitch <channel-login>` or `/stream link youtube <reference>`.
 4. Start streaming, then run `/stream verify`.
 5. Run `/stream status` and confirm the stream is reported live.
-6. Stop the stream and confirm a guarded action is blocked after the next check.
+6. Stop the stream. Once the grace period has ended and a check reports the
+   channel offline, try a guarded action. Confirm it is blocked and chat
+   suggests `/stream verify`.
 
 If the provider reports an error, verify the credentials and link format before
 changing enforcement policy.

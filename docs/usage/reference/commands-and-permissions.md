@@ -24,7 +24,7 @@ player’s verified accounts and distinguishes shares.
 | Command | Permission | Purpose |
 | --- | --- | --- |
 | `/streamguard status <player>` | `streamguard.status.others` | Show another player's verification state. |
-| `/streamguard bypass grant <player> [duration] [reason]` | `streamguard.bypass` | Grant a persistent or temporary bypass. |
+| `/streamguard bypass grant <player> [duration] [reason]` | `streamguard.bypass` | Grant a persistent or temporary bypass and notify the player if online. |
 | `/streamguard bypass remove <player>` | `streamguard.bypass` | Remove a bypass. |
 | `/streamguard verify <player> [reason]` | `streamguard.admin` | Mark a player manually verified until an administrator removes it. |
 | `/streamguard unverify <player> [reason]` | `streamguard.admin` | Remove the current verification. |

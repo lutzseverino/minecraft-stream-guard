@@ -39,6 +39,7 @@ public final class BukkitOnboardingFlow implements Listener {
   private final BukkitStreamVerificationRunner verificationRunner;
   private final MessageService messages;
   private final StreamGuardSettings.Onboarding settings;
+  private final StreamGuardSettings.ProviderPicker picker;
   private final Map<UUID, PendingInput> pendingInputs = new ConcurrentHashMap<>();
 
   public BukkitOnboardingFlow(
@@ -56,6 +57,8 @@ public final class BukkitOnboardingFlow implements Listener {
     this.verificationRunner = verificationRunner;
     this.messages = messages;
     this.settings = settings;
+    this.picker =
+        settings.providerPicker().withDefaults(messages::defaultTemplate, accounts != null);
   }
 
   public void open(Player player) {
@@ -68,7 +71,7 @@ public final class BukkitOnboardingFlow implements Listener {
       return;
     }
     List<StreamGuardSettings.ProviderButton> buttons =
-        settings.providerPicker().providers().stream()
+        picker.providers().stream()
             .filter(StreamGuardSettings.ProviderButton::enabled)
             .filter(
                 button ->
@@ -85,27 +88,22 @@ public final class BukkitOnboardingFlow implements Listener {
       return;
     }
 
-    int size = settings.providerPicker().rows() * 9;
+    int size = picker.rows() * 9;
     ProviderPickerHolder holder = new ProviderPickerHolder();
     Inventory inventory =
         Bukkit.createInventory(
-            holder,
-            size,
-            messages.renderLegacyTemplate(settings.providerPicker().title(), Map.of()));
+            holder, size, messages.renderLegacyTemplate(picker.title(), Map.of()));
     holder.setInventory(inventory);
 
-    if (settings.providerPicker().fillEmptySlots()) {
-      ItemStack filler = item(settings.providerPicker().filler(), Map.of());
+    if (picker.fillEmptySlots()) {
+      ItemStack filler = item(picker.filler(), Map.of());
       for (int slot = 0; slot < size; slot++) {
         inventory.setItem(slot, filler);
       }
     }
 
-    place(
-        inventory,
-        settings.providerPicker().cancel().slot(),
-        item(settings.providerPicker().cancel(), Map.of()));
-    holder.setCancelSlot(settings.providerPicker().cancel().slot());
+    place(inventory, picker.cancel().slot(), item(picker.cancel(), Map.of()));
+    holder.setCancelSlot(picker.cancel().slot());
 
     for (StreamGuardSettings.ProviderButton button : buttons) {
       int slot = button.slot();
@@ -117,15 +115,7 @@ public final class BukkitOnboardingFlow implements Listener {
               "platform", button.providerId().displayName(),
               "provider", button.providerId().value(),
               "input_hint", button.inputHint());
-      var icon = item(button.item(), placeholders);
-      if (accounts != null) {
-        var meta = icon.getItemMeta();
-        if (meta != null) {
-          meta.setLore(List.of(accounts.button(player, button.providerId())));
-          icon.setItemMeta(meta);
-        }
-      }
-      inventory.setItem(slot, icon);
+      inventory.setItem(slot, item(button.item(), placeholders));
       holder.addProvider(slot, button.providerId(), button.inputHint());
     }
 

@@ -29,6 +29,19 @@ stream:
     invalid-platform: "<dark_gray>[<red>-</red>]</dark_gray> <white>Choose twitch or youtube.</white>"
     unsupported-platform: "<dark_gray>[<red>-</red>]</dark_gray> <white>{platform} is not configured as a linkable stream provider.</white>"
   setup:
+    picker:
+      title: "<dark_gray>Choose stream provider</dark_gray>"
+      cancel:
+        name: "<red>Cancel</red>"
+        lore: "<gray>Close this setup flow.</gray>"
+      twitch:
+        name: "<light_purple>Twitch</light_purple>"
+        lore: "<gray>Click to enter your Twitch channel name.</gray>\n<dark_gray>Example: channel</dark_gray>"
+        input-hint: "channel name"
+      youtube:
+        name: "<red>YouTube</red>"
+        lore: "<gray>Click to enter your YouTube channel ID or handle.</gray>\n<dark_gray>Example: @channel</dark_gray>"
+        input-hint: "channel ID or @handle"
     disabled: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Stream setup GUI is disabled. Use <aqua>/stream link twitch|youtube channel</aqua>.</white>"
     no-providers: "<dark_gray>[<red>-</red>]</dark_gray> <white>No stream providers are available in setup right now.</white>"
     input:
@@ -41,18 +54,21 @@ stream:
   verify:
     started: "<dark_gray>[<aqua>...</aqua>]</dark_gray> <white>Checking whether your linked stream is live now.</white>"
   locked:
+    grace: "<white>You can play for another <aqua>{seconds} s</aqua> while you get ready.</white>"
     interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live before interacting with the world.</white>"
     unlinked:
-      interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Link your stream account before interacting with the world.</white>"
-      movement: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Link your stream account before moving.</white>"
-      chat: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Link your stream account before chatting.</white>"
-      command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Link your stream account before using that command.</white>"
+      join: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live to play here. Link your account with <aqua>/stream setup</aqua> and start streaming.</white>"
+      interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To interact with the world, link your account with <aqua>/stream setup</aqua>.</white>"
+      movement: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To move, link your account with <aqua>/stream setup</aqua>.</white>"
+      chat: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To chat, link your account with <aqua>/stream setup</aqua>.</white>"
+      command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To use that command, link your account with <aqua>/stream setup</aqua>.</white>"
       kick: "<gold>StreamGuard</gold>\n<white>Link your stream account before joining this server.</white>"
     not-live:
-      interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live before interacting with the world.</white>"
-      movement: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live before moving.</white>"
-      chat: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live before chatting.</white>"
-      command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live before using that command.</white>"
+      join: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Your account is linked. Go live to play here, then run <aqua>/stream verify</aqua>.</white>"
+      interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To interact with the world, go live and run <aqua>/stream verify</aqua>.</white>"
+      movement: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To move, go live and run <aqua>/stream verify</aqua>.</white>"
+      chat: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To chat, go live and run <aqua>/stream verify</aqua>.</white>"
+      command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To use that command, go live and run <aqua>/stream verify</aqua>.</white>"
       kick: "<gold>StreamGuard</gold>\n<white>You need to be live before joining this server.</white>"
   live: "<dark_gray>[<green>+</green>]</dark_gray> <white>Live stream found on <aqua>{platform}</aqua>. You can interact with the world.</white>"
   not-live: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Your account is linked, but no live stream was found yet. Detail: <gray>{detail}</gray> Start streaming, then run <aqua>/stream verify</aqua> or wait for the next check.</white>"
@@ -65,6 +81,7 @@ admin:
   usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Use <aqua>/{label} status player</aqua>, <aqua>/{label} bypass grant player [duration] [reason]</aqua>, <aqua>/{label} bypass remove player</aqua>, <aqua>/{label} verify player [reason]</aqua>, or <aqua>/{label} reload</aqua>.</white>"
   status: "<dark_gray>[<green>+</green>]</dark_gray> <white>{player}: <aqua>{state}</aqua>.</white>"
   bypass:
+    granted: "<dark_gray>[<green>+</green>]</dark_gray> <white>An administrator granted you a bypass. You can now play without streaming.</white>"
     added: "<dark_gray>[<green>+</green>]</dark_gray> <white>Bypass granted to <aqua>{player}</aqua>.</white>"
     removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Bypass removed from <aqua>{player}</aqua>.</white>"
     temporary-disabled: "<dark_gray>[<red>-</red>]</dark_gray> <white>Temporary bypasses are disabled.</white>"

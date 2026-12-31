@@ -54,6 +54,10 @@ public final class MessageService {
     return renderTemplate(template, placeholders);
   }
 
+  public String defaultTemplate(String key) {
+    return lookup(defaultLocale, key);
+  }
+
   public Component renderDefault(String key, Map<String, String> placeholders) {
     return render(defaultLocale, key, placeholders);
   }

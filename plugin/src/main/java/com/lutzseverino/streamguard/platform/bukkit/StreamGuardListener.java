@@ -8,9 +8,13 @@ import com.lutzseverino.streamguard.domain.AccessDecision;
 import com.lutzseverino.streamguard.domain.GateState;
 import com.lutzseverino.streamguard.domain.GuardedAction;
 import com.lutzseverino.streamguard.i18n.MessageService;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import org.bukkit.Material;
 import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Entity;
@@ -47,6 +51,8 @@ import org.bukkit.projectiles.ProjectileSource;
 @SuppressWarnings("deprecation")
 public final class StreamGuardListener implements Listener {
 
+  private final Map<UUID, Long> lastReminder = new HashMap<>();
+  private final LongSupplier nanoTime;
   private final AccessService accessService;
   private final SessionRegistry sessionRegistry;
   private final MessageService messages;
@@ -59,6 +65,17 @@ public final class StreamGuardListener implements Listener {
       MessageService messages,
       StreamGuardSettings settings,
       BiConsumer<Runnable, Long> schedule) {
+    this(accessService, sessionRegistry, messages, settings, schedule, System::nanoTime);
+  }
+
+  public StreamGuardListener(
+      AccessService accessService,
+      SessionRegistry sessionRegistry,
+      MessageService messages,
+      StreamGuardSettings settings,
+      BiConsumer<Runnable, Long> schedule,
+      LongSupplier nanoTime) {
+    this.nanoTime = nanoTime;
     this.accessService = accessService;
     this.sessionRegistry = sessionRegistry;
     this.messages = messages;
@@ -66,24 +83,29 @@ public final class StreamGuardListener implements Listener {
     this.schedule = schedule;
   }
 
-  @EventHandler(priority = EventPriority.MONITOR)
+  // LinkSessions authenticates online-mode joins at MONITOR and needs the join time.
+  @EventHandler(priority = EventPriority.HIGHEST)
   public void onJoin(PlayerJoinEvent event) {
     Player player = event.getPlayer();
     sessionRegistry.playerJoined(player.getUniqueId());
     if (!accessService.ownershipMode()) {
-      maybeScheduleKick(player, () -> true);
+      handleEntry(player, () -> true);
     }
   }
 
   public void onLogin(Player player, BooleanSupplier sameLogin) {
     if (accessService.ownershipMode() && sameLogin.getAsBoolean()) {
-      maybeScheduleKick(player, sameLogin);
+      handleEntry(player, sameLogin);
     }
   }
 
   @EventHandler(priority = EventPriority.MONITOR)
   public void onQuit(PlayerQuitEvent event) {
-    sessionRegistry.playerLeft(event.getPlayer().getUniqueId());
+    UUID id = event.getPlayer().getUniqueId();
+    sessionRegistry.playerLeft(id);
+    synchronized (lastReminder) {
+      lastReminder.remove(id);
+    }
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -97,7 +119,7 @@ public final class StreamGuardListener implements Listener {
       return;
     }
     event.setCancelled(true);
-    player.sendMessage(messages.renderLegacyDefault(messageKey(state, "movement"), Map.of()));
+    remind(player, state, "movement", Map.of());
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -108,7 +130,7 @@ public final class StreamGuardListener implements Listener {
       return;
     }
     event.setCancelled(true);
-    player.sendMessage(messages.renderLegacyDefault(messageKey(state, "chat"), Map.of()));
+    remind(player, state, "chat", Map.of());
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -119,7 +141,7 @@ public final class StreamGuardListener implements Listener {
       return;
     }
     event.setCancelled(true);
-    player.sendMessage(messages.renderLegacyDefault(messageKey(state, "command"), Map.of()));
+    remind(player, state, "command", Map.of());
   }
 
   @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -259,10 +281,21 @@ public final class StreamGuardListener implements Listener {
       return;
     }
     cancellation.cancel();
-    GateState state = gateState(player);
-    player.sendMessage(
-        messages.renderLegacyDefault(
-            messageKey(state, "interaction"), Map.of("action", action.configKey())));
+    remind(player, gateState(player), "interaction", Map.of("action", action.configKey()));
+  }
+
+  private void remind(Player player, GateState state, String action, Map<String, String> fields) {
+    UUID id = player.getUniqueId();
+    // Async chat shares the cooldown with main-thread actions.
+    synchronized (lastReminder) {
+      long now = nanoTime.getAsLong();
+      Long last = lastReminder.get(id);
+      if (last != null && now - last < TimeUnit.SECONDS.toNanos(3)) {
+        return;
+      }
+      lastReminder.put(id, now);
+    }
+    player.sendMessage(messages.renderLegacyDefault(messageKey(state, action), fields));
   }
 
   private boolean hasPermissionBypass(Player player) {
@@ -283,9 +316,28 @@ public final class StreamGuardListener implements Listener {
     };
   }
 
-  private void maybeScheduleKick(Player player, BooleanSupplier sameLogin) {
-    GateState state = gateState(player);
+  private void handleEntry(Player player, BooleanSupplier sameLogin) {
+    var entry =
+        accessService.joinAccess(
+            player.getUniqueId(), player.getName(), hasPermissionBypass(player));
+    GateState state = entry.state();
+    if (state == GateState.VERIFIED || state == GateState.BYPASSED) {
+      return;
+    }
     StreamGuardSettings.StateRules rules = stateRules(state);
+    String message = messages.renderLegacyDefault(messageKey(state, "join"), Map.of());
+    var remaining = entry.remainingGrace();
+    long seconds = remaining.toSeconds() + (remaining.getNano() == 0 ? 0 : 1);
+    if (rules.kickOnJoin()) {
+      seconds = Math.min(seconds, rules.kickDelaySeconds());
+    }
+    if (seconds > 0) {
+      message +=
+          " "
+              + messages.renderLegacyDefault(
+                  "stream.locked.grace", Map.of("seconds", Long.toString(seconds)));
+    }
+    player.sendMessage(message);
     if (!rules.kickOnJoin()) {
       return;
     }

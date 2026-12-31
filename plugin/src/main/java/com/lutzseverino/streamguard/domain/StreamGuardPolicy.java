@@ -3,6 +3,7 @@ package com.lutzseverino.streamguard.domain;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.Optional;
 
 public final class StreamGuardPolicy {
 
@@ -48,12 +49,16 @@ public final class StreamGuardPolicy {
     if (accessRecord.bypassGrantOptional().filter(grant -> grant.activeAt(now)).isPresent()) {
       return AccessDecision.allow(AccessDecision.Reason.BYPASS);
     }
-    if (!gracePeriod.isZero()
-        && session != null
-        && !session.joinedAt().plus(gracePeriod).isBefore(now)) {
+    if (graceDeadline(session).filter(end -> !end.isBefore(now)).isPresent()) {
       return AccessDecision.allow(AccessDecision.Reason.GRACE_PERIOD);
     }
     return AccessDecision.deny();
+  }
+
+  public Optional<Instant> graceDeadline(SessionState session) {
+    return session == null || gracePeriod.isZero()
+        ? Optional.empty()
+        : Optional.of(session.joinedAt().plus(gracePeriod));
   }
 
   public GateState gateState(

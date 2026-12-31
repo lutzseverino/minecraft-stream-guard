@@ -15,7 +15,19 @@ formatting. Placeholder names such as `{player}` are owned by each message.
 
 ## `enforcement`
 
-`grace-period-seconds` delays ordinary enforcement after joining.
+`grace-period-seconds` lets players perform guarded actions for 120 seconds
+after joining by default. Set it to zero to disable this grace period.
+Players who still need to go live see one chat message on join, or at login
+in ownership mode. It points to `/stream setup` for an unlinked account or
+`/stream verify` for a linked one. The time shown is the remaining grace
+period, capped at the join kick delay if a kick is scheduled. An immediate
+kick or no remaining grace leaves the time out.
+Verified players and players with a bypass skip this message.
+
+Blocked actions show the same next command at most once every three seconds
+per player. Every attempt is still blocked. Movement, chat, commands and
+join kicks use their own rules even during the grace period.
+
 `recheck-interval-seconds` controls scheduled stream refreshes. The `unlinked`
 and `not-live` sections each configure `kick-on-join`, `kick-delay-seconds`,
 `allow-movement`, `allow-chat`, and `allow-commands`.
@@ -49,6 +61,13 @@ row count, filler, cancel item, and each provider button. Item definitions accep
 `material`, `name`, `lore`, `custom-model-data`, and `glow`; buttons also accept
 `enabled`, `slot`, and `input-hint`.
 
+The picker uses `language.default-locale` for the title, button names,
+descriptions and input hints. Each explicit `title`, `name`, `lore` or
+`input-hint` in `config.yml` takes precedence, including English text from
+older installations. Remove those fields to use the translations and keep
+the layout settings. Use `lore: []` to hide a description. In ownership
+mode the default provider description prompts players to verify their account.
+
 `chat-input` controls `timeout-seconds`, `max-length`, `cancel-keyword`, and
 `verify-after-link`. Inventory slots are zero-based Bukkit slots and must fit
 within the configured row count.
@@ -74,7 +93,9 @@ Linking, unlinking and sharing use the client locale. Prefixes `es`, `ca` or
 `val`, and `en` select `es_ES`, `ca_ES` and `en_US` respectively. Other
 languages and ordinary messages use `language.default-locale`. The plugin
 preserves installed catalogs and fills missing keys from the same bundled
-language. Catalan includes only the new account messages.
+language. Spanish, Catalan and English cover the full plugin. To pick up
+revised wording on an existing installation, remove the corresponding old
+entries from the installed catalog and run `/streamguard reload`.
 
 ## `web.live-feed`
 

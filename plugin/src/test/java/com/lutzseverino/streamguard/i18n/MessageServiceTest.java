@@ -77,7 +77,28 @@ final class MessageServiceTest {
   }
 
   @Test
-  void allNewKeysHaveMatchingPlaceholders() {
+  void entryAndBlockedActionsNameTheNextCommandInEveryLanguage() {
+    for (String locale : List.of("es_ES", "ca_ES", "en_US")) {
+      var catalog = MessageService.bundled(locale);
+      for (String action : List.of("join", "interaction", "movement", "chat", "command")) {
+        assertTrue(catalog.get("stream.locked.unlinked." + action).contains("/stream setup"));
+        assertTrue(catalog.get("stream.locked.not-live." + action).contains("/stream verify"));
+      }
+    }
+  }
+
+  @Test
+  void spanishMessagesUseAccents() {
+    var spanish = String.join(" ", MessageService.bundled("es_ES").values());
+    var missingAccent =
+        Pattern.compile(
+            "\\b(vinculacion|esta (configurado|desactivada|activo|vinculada)|estan|todavia|despues|vacio|comprobacion|aun|duracion|verificacion)\\b",
+            Pattern.CASE_INSENSITIVE);
+    assertEquals(List.of(), missingAccent.matcher(spanish).results().map(r -> r.group()).toList());
+  }
+
+  @Test
+  void allCatalogsHaveMatchingKeysAndPlaceholders() {
     var ca = keys("ca_ES");
     assertTrue(ca.containsKey("stream.link.start"));
     assertEquals(ca, keys("en_US"));
@@ -90,16 +111,8 @@ final class MessageServiceTest {
     MessageService.bundled(locale)
         .forEach(
             (key, value) -> {
-              if (key.startsWith("web.")
-                  || key.startsWith("stream.link.")
-                      && !List.of(
-                              "stream.link.saved",
-                              "stream.link.invalid-platform",
-                              "stream.link.unsupported-platform")
-                          .contains(key)) {
-                keys.put(
-                    key, variable.matcher(value).results().map(r -> r.group()).sorted().toList());
-              }
+              keys.put(
+                  key, variable.matcher(value).results().map(r -> r.group()).sorted().toList());
             });
     return keys;
   }

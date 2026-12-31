@@ -68,11 +68,6 @@ public final class BukkitAccounts {
     send(player, "unavailable", Map.of("command", "/stream setup"));
   }
 
-  String button(Player player, StreamProviderId provider) {
-    return messages.legacy(
-        locale(player), "stream.link.button", Map.of("provider", provider.displayName()));
-  }
-
   void start(Player player, StreamProviderId provider) {
     if (!linkable.contains(provider.value())) {
       send(player, "unavailable", Map.of("command", "/stream link " + provider.value()));

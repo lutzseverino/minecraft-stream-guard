@@ -158,7 +158,7 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       return;
     }
     if ("remove".equalsIgnoreCase(args[1]) && args.length >= 3) {
-      OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
+      OfflinePlayer target = sender.getServer().getOfflinePlayer(args[2]);
       bypassService.revoke(target.getUniqueId(), target.getName());
       sender.sendMessage(
           messages.renderLegacyDefault(
@@ -166,7 +166,7 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       return;
     }
     if ("grant".equalsIgnoreCase(args[1]) && args.length >= 3) {
-      OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
+      OfflinePlayer target = sender.getServer().getOfflinePlayer(args[2]);
       Duration duration = null;
       int reasonStart = 3;
       if (args.length >= 4) {
@@ -199,6 +199,10 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
               grantedBy,
               duration,
               reason(args, reasonStart));
+      Player recipient = target.getPlayer();
+      if (recipient != null) {
+        recipient.sendMessage(messages.renderLegacyDefault("admin.bypass.granted", Map.of()));
+      }
       sender.sendMessage(
           messages.renderLegacyDefault(
               "admin.bypass.added",
