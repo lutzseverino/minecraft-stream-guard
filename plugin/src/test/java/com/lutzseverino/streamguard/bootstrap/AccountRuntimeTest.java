@@ -76,6 +76,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Server;
+import org.bukkit.Statistic;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -91,6 +92,7 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRecipeBookClickEvent;
 import org.bukkit.event.player.PlayerTakeLecternBookEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemFactory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
@@ -105,6 +107,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -116,7 +119,7 @@ class AccountRuntimeTest {
         Proxy.newProxyInstance(
             AccountRuntimeTest.class.getClassLoader(),
             new Class<?>[] {ItemFactory.class},
-            (p, m, a) -> true);
+            (p, m, a) -> m.getName().equals("getItemMeta") ? null : true);
     Bukkit.setServer(
         (Server)
             Proxy.newProxyInstance(
@@ -125,6 +128,17 @@ class AccountRuntimeTest {
                 (p, m, a) ->
                     switch (m.getName()) {
                       case "getItemFactory" -> items;
+                      case "createInventory" ->
+                          Proxy.newProxyInstance(
+                              Inventory.class.getClassLoader(),
+                              new Class<?>[] {Inventory.class},
+                              (inventory, method, args) ->
+                                  switch (method.getName()) {
+                                    case "setItem" -> null;
+                                    case "getHolder" -> a[0];
+                                    case "getSize" -> a[1];
+                                    default -> throw new AssertionError(method);
+                                  });
                       case "getLogger" -> Logger.getLogger("Bukkit");
                       case "getName", "getVersion", "getBukkitVersion" -> "test";
                       default -> throw new AssertionError(m);
@@ -200,6 +214,9 @@ class AccountRuntimeTest {
                     default -> throw new AssertionError(m);
                   });
 
+  private int playedTicks;
+  private int statisticReads;
+
   private Player player(UUID id) {
     return (Player) sender(id);
   }
@@ -213,6 +230,11 @@ class AccountRuntimeTest {
                 switch (m.getName()) {
                   case "getUniqueId" -> id;
                   case "getPlayer" -> owner.equals(id) ? p : null;
+                  case "getStatistic" -> {
+                    assertEquals(Statistic.PLAY_ONE_MINUTE, a[0]);
+                    statisticReads++;
+                    yield playedTicks;
+                  }
                   case "isOp" -> operator.equals(id);
                   case "kickPlayer" -> {
                     kicked.add(id);
@@ -220,9 +242,14 @@ class AccountRuntimeTest {
                     yield null;
                   }
                   case "closeInventory" -> null;
+                  case "openInventory" -> {
+                    assertTrue(((Inventory) a[0]).getHolder() != null);
+                    pickers++;
+                    yield null;
+                  }
                   case "getOpenInventory" -> openWindow;
                   case "getName" -> "owner";
-                  case "isOnline" -> true;
+                  case "isOnline" -> online;
                   case "hasPlayedBefore" -> Set.of(owner, guest, operator).contains(id);
                   case "getServer" -> server;
                   case "spigot" -> bridge;
@@ -367,6 +394,7 @@ class AccountRuntimeTest {
             new StreamGuardPolicy(
                 settings.enforcement().guardedActions(),
                 settings.enforcement().gracePeriod(),
+                settings.enforcement().firstTimeGrace(),
                 settings.verification().maximumStatusAge()),
             clock);
     streams = new StreamService(effective, registry, registry, clock);
@@ -473,8 +501,7 @@ class AccountRuntimeTest {
     var afterGrace =
         new AccessService(
             runtime.access(players), sessions, policy, Clock.offset(clock, Duration.ofMinutes(3)));
-    var listener =
-        new StreamGuardListener(afterGrace, sessions, messages, runtime.settings, null, null);
+    var listener = entryGuard(afterGrace);
 
     var picker = TestInventoryView.picker(player, 11);
     var openPicker = new InventoryOpenEvent(picker);
@@ -529,8 +556,7 @@ class AccountRuntimeTest {
     var service =
         new AccessService(
             runtime.access(players), sessions, policy, Clock.offset(clock, sinceJoin));
-    return new StreamGuardListener(
-        service, sessions, messages, runtime.settings, null, blockedRecipes);
+    return entryGuard(service);
   }
 
   private void assertItemMoves(
@@ -634,7 +660,15 @@ class AccountRuntimeTest {
     var time = new AtomicLong();
     var guard =
         new StreamGuardListener(
-            access, sessions, messages, runtime.settings, null, null, time::get);
+            access,
+            sessions,
+            auth,
+            messages,
+            runtime.settings,
+            null,
+            null,
+            onboarding::openOnEntry,
+            time::get);
     for (UUID id : List.of(owner, guest)) {
       var chest = TestInventoryView.chest(player(id));
       for (int i = 0; i < 3; i++) {
@@ -972,13 +1006,15 @@ class AccountRuntimeTest {
         new StreamGuardListener(
             access,
             sessions,
+            auth,
             messages,
             runtime.settings,
             (task, ticks) -> {
               assertEquals(140L, ticks);
               kicks.add(task);
             },
-            null);
+            null,
+            onboarding::openOnEntry);
     auth.register(
         getClass().getClassLoader(),
         false,
@@ -997,6 +1033,118 @@ class AccountRuntimeTest {
     events.get(event.getClass()).execute(auth, event);
   }
 
+  private final List<Runnable> delayed = new ArrayList<>();
+  private int pickers;
+  private boolean online = true;
+
+  private StreamGuardListener entryGuard(AccessService service) {
+    return new StreamGuardListener(
+        service,
+        sessions,
+        auth,
+        messages,
+        runtime.settings,
+        (task, ticks) -> {
+          assertEquals(20L, ticks);
+          delayed.add(task);
+        },
+        blockedRecipes,
+        onboarding::openOnEntry);
+  }
+
+  @Test
+  void onlyUnlinkedPlayersGetOnePickerAfterEntry() {
+    var config = new YamlConfiguration();
+    config.set("onboarding.provider-picker.providers.twitch.slot", 11);
+    runtime.stop();
+    wire(open(new BukkitSettingsReader(config)));
+    var guard = entryGuard(access);
+    var player = player(guest);
+    openWindow = TestInventoryView.personal(player);
+    guard.onJoin(new PlayerJoinEvent(player, (String) null));
+    guard.onLogin(player, () -> true);
+    said("/stream setup");
+    assertEquals(0, pickers);
+    assertEquals(1, delayed.size());
+    delayed.remove(0).run();
+    assertEquals(1, pickers);
+    assertTrue(chat.isEmpty());
+
+    streams.link(owner, "owner", TWITCH, "channel");
+    guard.onJoin(new PlayerJoinEvent(player(owner), (String) null));
+    streams.verify(owner, "owner");
+    guard.onJoin(new PlayerJoinEvent(player(owner), (String) null));
+    guard.onJoin(new PlayerJoinEvent(player(operator), (String) null));
+    assertTrue(delayed.isEmpty());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"offline", "rejoined", "linked", "busy", "unavailable", "disabled"})
+  void pickerSkipsChangedSessionsAndUnavailableSetupSilently(String reason) {
+    var config = new YamlConfiguration();
+    config.set("onboarding.enabled", !reason.equals("disabled"));
+    String provider = reason.equals("unavailable") ? "youtube" : "twitch";
+    config.set("onboarding.provider-picker.providers." + provider + ".slot", 11);
+    runtime.stop();
+    wire(open(new BukkitSettingsReader(config)));
+    var guard = entryGuard(access);
+    var player = player(guest);
+    openWindow = TestInventoryView.personal(player);
+    guard.onJoin(new PlayerJoinEvent(player, (String) null));
+    said("/stream setup");
+    switch (reason) {
+      case "offline" -> online = false;
+      case "rejoined" -> {
+        guard.onJoin(new PlayerJoinEvent(player(guest), (String) null));
+        said("/stream setup");
+      }
+      case "linked" -> streams.link(guest, "guest", TWITCH, "channel");
+      case "busy" -> openWindow = TestInventoryView.chest(player);
+    }
+    if (reason.equals("disabled")) assertTrue(delayed.isEmpty());
+    else delayed.get(0).run();
+    assertEquals(0, pickers);
+    assertTrue(chat.isEmpty(), chat.toString());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"0,120,1800", "12000,120,1200", "34800,120,120", "42000,120,120", "0,0,0"})
+  void joinGraceUsesTotalPlaytimeOnce(int ticks, int ordinary, int expected) {
+    var config = new YamlConfiguration();
+    config.set("enforcement.grace-period-seconds", ordinary);
+    runtime.stop();
+    wire(open(new BukkitSettingsReader(config)));
+    playedTicks = ticks;
+    var guard = entryGuard(access);
+    guard.onJoin(new PlayerJoinEvent(player(guest), (String) null));
+    assertEquals(
+        Duration.ofSeconds(expected), access.joinAccess(guest, "guest", false).remainingGrace());
+    assertEquals(
+        expected > 0, access.decide(guest, "guest", GuardedAction.BLOCK_BREAK, false).allowed());
+    assertEquals(1, statisticReads);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "en,30 minutes,1 minute,59 seconds,1 second",
+    "es,30 minutos,1 minuto,59 segundos,1 segundo",
+    "ca,30 minuts,1 minut,59 segons,1 segon"
+  })
+  void entryRoundsDownInThePlayersLanguage(
+      String language, String minutes, String minute, String seconds, String second) {
+    locales.put(guest, Locale.forLanguageTag(language));
+    var policy = new StreamGuardPolicy(EnumSet.allOf(GuardedAction.class), Duration.ofMinutes(30));
+    var player = player(guest);
+    for (var example :
+        Map.of(1800000, minutes, 119999, minute, 59999, seconds, 1999, second).entrySet()) {
+      var guard = guardAfterJoin(policy, Duration.ofMillis(1800000 - example.getKey()));
+      guard.onJoin(new PlayerJoinEvent(player, (String) null));
+      guard.onLogin(player, () -> true);
+      assertTrue(chat.get(0).matches(".*" + example.getValue() + "\\b.*"), chat.toString());
+      chat.clear();
+    }
+  }
+
   @Test
   void plainJoinShowsConfiguredGraceOnceAndSkipsVerifiedAndBypassedPlayers() {
     runtime.stop();
@@ -1010,13 +1158,13 @@ class AccountRuntimeTest {
     assertEquals(1, chat.size());
     assertTrue(chat.get(0).contains("Per jugar aquí"), chat.toString());
     assertTrue(chat.get(0).contains("Pots jugar"));
-    assertTrue(chat.get(0).contains("37 s"));
+    assertTrue(chat.get(0).contains("37 segons"));
     said("/stream setup");
 
     streams.link(owner, "owner", TWITCH, "channel");
     guard.onJoin(new PlayerJoinEvent(player(owner), (String) null));
     assertEquals(1, chat.size());
-    assertTrue(chat.get(0).contains("37 s"));
+    assertTrue(chat.get(0).contains("37 segons"));
     said("/stream verify");
     streams.verify(owner, "owner");
     guard.onJoin(new PlayerJoinEvent(player(owner), (String) null));
@@ -1031,6 +1179,7 @@ class AccountRuntimeTest {
   void entryNeverPromisesMoreTimeThanGraceOrTheJoinKickAllows(int kickDelay) {
     var config = new YamlConfiguration();
     config.set("enforcement.grace-period-seconds", 120);
+    config.set("enforcement.first-time-grace-seconds", 0);
     config.set("enforcement.unlinked.kick-on-join", true);
     config.set("enforcement.unlinked.kick-delay-seconds", kickDelay);
     runtime.stop();
@@ -1039,13 +1188,15 @@ class AccountRuntimeTest {
         new StreamGuardListener(
             access,
             sessions,
+            auth,
             messages,
             runtime.settings,
             (task, ticks) -> {
               assertEquals(kickDelay == 0 ? 1L : kickDelay * 20L, ticks);
               kicks.add(task);
             },
-            null);
+            null,
+            onboarding::openOnEntry);
 
     guard.onJoin(new PlayerJoinEvent(player(guest), (String) null));
     assertEquals(1, chat.size());
@@ -1053,27 +1204,68 @@ class AccountRuntimeTest {
     assertTrue(line.contains("/stream setup"));
     switch (kickDelay) {
       case 0 -> assertFalse(line.contains("Pots jugar"), line);
-      case 30 -> assertTrue(line.contains("30 s"), line);
-      case 180 -> assertTrue(line.contains("120 s"), line);
+      case 30 -> assertTrue(line.contains("30 segons"), line);
+      case 180 -> assertTrue(line.contains("2 minuts"), line);
     }
+    assertEquals(1, kicks.size());
     kicks.get(0).run();
     assertEquals(List.of(guest), kicked);
+    assertEquals(0, pickers);
   }
 
-  @Test
-  void onlineOwnershipJoinIncludesGraceEvenWhenAuthenticationRegistersFirst() throws Exception {
+  private StreamGuardListener loginEntryGuard(boolean onlineMode, boolean ownership) {
     var config = new YamlConfiguration();
-    config.set("oauth.enabled", true);
+    config.set("oauth.enabled", ownership);
     config.set("oauth.origin", "https://example.test");
     config.set("oauth.cookie-name", "__Host-link");
     config.set("oauth.enrollment-file", runtime.settings.oauth().enrollmentFile());
     config.set("enforcement.grace-period-seconds", 120);
     runtime.stop();
     logins = auth;
-    wire(open(new BukkitSettingsReader(config)));
-    var guard = new StreamGuardListener(access, sessions, messages, runtime.settings, null, null);
-    auth.register(null, true, events::put, guard::onLogin, runtime::invalidate, errors::add);
+    config.set("onboarding.provider-picker.providers.twitch.slot", 11);
+    var loaded = open(new BukkitSettingsReader(config));
+    wire(new AccountRuntime(loaded.settings, loaded.ledger, Map.of(TWITCH, fake), logins));
+    var guard = entryGuard(access);
+    auth.register(
+        onlineMode ? null : getClass().getClassLoader(),
+        onlineMode,
+        events::put,
+        guard::onLogin,
+        runtime::invalidate,
+        errors::add);
+    return guard;
+  }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void pickerWaitsForAuthMeAndCannotCrossLogouts(boolean ownership) throws Exception {
+    var guard = loginEntryGuard(false, ownership);
+    var player = player(guest);
+    openWindow = TestInventoryView.personal(player);
+    var join = new PlayerJoinEvent(player, (String) null);
+    guard.onJoin(join);
+    auth.onJoin(join);
+    if (ownership) assertTrue(chat.isEmpty());
+    else said("30 minuts");
+    assertTrue(delayed.isEmpty());
+    AuthMeApi.getInstance().authenticated = player;
+    fire(new LoginEvent(player));
+    fire(new LogoutEvent(player));
+    fire(new LoginEvent(player));
+    delayed.remove(0).run();
+    assertEquals(0, pickers);
+    delayed.remove(0).run();
+    assertEquals(1, pickers);
+    assertTrue(delayed.isEmpty());
+    if (!ownership) assertTrue(chat.isEmpty());
+    assertEquals(1, statisticReads);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void onlineJoinShowsGraceAndOnePickerEvenWhenAuthenticationRegistersFirst(boolean ownership)
+      throws Exception {
+    var guard = loginEntryGuard(true, ownership);
     var handlers = new HandlerList();
     for (Listener listener : List.of(auth, guard)) {
       var method = listener.getClass().getMethod("onJoin", PlayerJoinEvent.class);
@@ -1097,8 +1289,12 @@ class AccountRuntimeTest {
       registration.callEvent(event);
     }
     assertEquals(1, chat.size());
-    assertTrue(chat.get(0).contains("120 s"), chat.toString());
+    assertTrue(chat.get(0).contains("30 minuts"), chat.toString());
     said("/stream setup");
+    openWindow = TestInventoryView.personal(event.getPlayer());
+    assertEquals(1, delayed.size());
+    delayed.remove(0).run();
+    assertEquals(1, pickers);
   }
 
   @Test
@@ -1123,7 +1319,7 @@ class AccountRuntimeTest {
     assertTrue(chat.isEmpty());
     guard.onLogin(player, () -> true);
     assertEquals(1, chat.size());
-    assertTrue(chat.get(0).contains("75 s"));
+    assertTrue(chat.get(0).contains("1 minut"));
     said("/stream setup");
     guardAfterJoin(policy, Duration.ofSeconds(130)).onLogin(player, () -> true);
     assertFalse(chat.get(0).contains("Pots jugar"));

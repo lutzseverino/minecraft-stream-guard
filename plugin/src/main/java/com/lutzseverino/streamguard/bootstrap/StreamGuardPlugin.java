@@ -125,6 +125,7 @@ public final class StreamGuardPlugin extends JavaPlugin {
         new StreamGuardPolicy(
             settings.enforcement().guardedActions(),
             settings.enforcement().gracePeriod(),
+            settings.enforcement().firstTimeGrace(),
             settings.verification().maximumStatusAge());
     EffectiveAccess access = runtime.access(repository);
     AccessService accessService = new AccessService(access, sessionRegistry, policy, clock);
@@ -141,14 +142,19 @@ public final class StreamGuardPlugin extends JavaPlugin {
             access, liveFeedMetadataProvider, clock, settings.verification().maximumStatusAge());
     BukkitStreamVerificationRunner verificationRunner =
         new BukkitStreamVerificationRunner(this, streamService, messages);
+    var active = runtime;
     var guard =
         new StreamGuardListener(
             accessService,
             sessionRegistry,
+            logins,
             messages,
             settings,
             (task, ticks) -> getServer().getScheduler().runTaskLater(this, task, ticks),
-            blockedRecipes);
+            blockedRecipes,
+            player -> {
+              if (runtime == active) onboardingFlow.openOnEntry(player);
+            });
     BukkitAccounts accounts =
         wireAccounts(messages, providerRegistry, verificationRunner, liveFeedService, guard);
     onboardingFlow =

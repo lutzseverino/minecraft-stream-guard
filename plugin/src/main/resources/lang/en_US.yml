@@ -58,7 +58,11 @@ stream:
     not-live: "not live"
     unknown: "unknown"
   locked:
-    grace: "<white>You can play for another <aqua>{seconds} s</aqua> while you get ready.</white>"
+    grace:
+      minute: "<white>You can play for another <aqua>{count} minute</aqua> while you get ready.</white>"
+      minutes: "<white>You can play for another <aqua>{count} minutes</aqua> while you get ready.</white>"
+      second: "<white>You can play for another <aqua>{count} second</aqua> while you get ready.</white>"
+      seconds: "<white>You can play for another <aqua>{count} seconds</aqua> while you get ready.</white>"
     interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live before interacting with the world.</white>"
     unlinked:
       join: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live to play here. Link your account with <aqua>/stream setup</aqua> and start streaming.</white>"

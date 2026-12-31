@@ -49,10 +49,14 @@ access through Twitch or Google, follow
 
 ## Review the Game Policy
 
-The default policy allows unverified players to move, chat, and use commands but
-blocks world-affecting actions after 120 seconds. Review `enforcement.unlinked`,
-`enforcement.not-live`, and every value under `enforcement.blocked-actions`
-before opening the server to players.
+By default, unverified players can move, chat, and use commands. They can
+also interact with the world for their first 30 minutes of server playtime
+(`enforcement.first-time-grace-seconds`). Rejoining resumes the remaining
+time with a minimum of two minutes per join (`enforcement.grace-period-seconds`).
+Set the latter to zero to test blocking immediately.
+
+Review `enforcement.unlinked`, `enforcement.not-live`, and every value under
+`enforcement.blocked-actions` before opening the server to players.
 
 Review `verification.maximum-status-age-seconds` as well. A provider result older
 than this limit no longer grants access; manual administrator verification does
@@ -66,7 +70,8 @@ if either state disables general command use.
 1. Start the server and join as a new player without operator or bypass
    permissions. Check that chat explains the live stream requirement, shows
    the time available to play if any, and suggests `/stream setup`.
-2. Run `/stream setup` and choose an enabled provider.
+2. If the server uses AuthMe, log in. Choose your provider when the picker
+   opens about a second later. If you close it, run `/stream setup` to reopen it.
 3. Enter the requested channel reference in chat, or run
    `/stream link twitch <channel-login>` or `/stream link youtube <reference>`.
 4. Start streaming, then run `/stream verify`.

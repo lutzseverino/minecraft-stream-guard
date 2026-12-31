@@ -9,6 +9,7 @@ public final class StreamGuardPolicy {
 
   private final EnumSet<GuardedAction> guardedActions;
   private final Duration gracePeriod;
+  private final Duration firstTimeGrace;
   private final Duration maximumProviderStatusAge;
 
   public StreamGuardPolicy(EnumSet<GuardedAction> guardedActions, Duration gracePeriod) {
@@ -19,6 +20,15 @@ public final class StreamGuardPolicy {
       EnumSet<GuardedAction> guardedActions,
       Duration gracePeriod,
       Duration maximumProviderStatusAge) {
+    this(guardedActions, gracePeriod, Duration.ZERO, maximumProviderStatusAge);
+  }
+
+  public StreamGuardPolicy(
+      EnumSet<GuardedAction> guardedActions,
+      Duration gracePeriod,
+      Duration firstTimeGrace,
+      Duration maximumProviderStatusAge) {
+    this.firstTimeGrace = firstTimeGrace;
     this.guardedActions =
         guardedActions.isEmpty()
             ? EnumSet.noneOf(GuardedAction.class)
@@ -56,9 +66,12 @@ public final class StreamGuardPolicy {
   }
 
   public Optional<Instant> graceDeadline(SessionState session) {
-    return session == null || gracePeriod.isZero()
-        ? Optional.empty()
-        : Optional.of(session.joinedAt().plus(gracePeriod));
+    if (session == null || gracePeriod.isZero()) {
+      return Optional.empty();
+    }
+    Duration remaining = firstTimeGrace.minus(session.playtimeAtJoin());
+    Duration grace = remaining.compareTo(gracePeriod) > 0 ? remaining : gracePeriod;
+    return Optional.of(session.joinedAt().plus(grace));
   }
 
   public GateState gateState(

@@ -20,7 +20,7 @@ final class StreamGuardPolicyTest {
     StreamGuardPolicy policy =
         new StreamGuardPolicy(EnumSet.of(GuardedAction.BLOCK_BREAK), Duration.ofSeconds(5));
     PlayerAccessRecord accessRecord = PlayerAccessRecord.empty(PLAYER_ID, "Lutz");
-    SessionState session = new SessionState(PLAYER_ID, NOW.minusSeconds(10));
+    SessionState session = new SessionState(PLAYER_ID, NOW.minusSeconds(10), Duration.ZERO);
 
     AccessDecision decision =
         policy.decide(GuardedAction.BLOCK_BREAK, accessRecord, session, false, NOW);
@@ -34,7 +34,7 @@ final class StreamGuardPolicyTest {
     StreamGuardPolicy policy =
         new StreamGuardPolicy(EnumSet.of(GuardedAction.BLOCK_PLACE), Duration.ofSeconds(30));
     PlayerAccessRecord accessRecord = PlayerAccessRecord.empty(PLAYER_ID, "Lutz");
-    SessionState session = new SessionState(PLAYER_ID, NOW.minusSeconds(10));
+    SessionState session = new SessionState(PLAYER_ID, NOW.minusSeconds(10), Duration.ZERO);
 
     AccessDecision decision =
         policy.decide(GuardedAction.BLOCK_PLACE, accessRecord, session, false, NOW);

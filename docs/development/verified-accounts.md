@@ -8,13 +8,17 @@ policy. Pass one
 `StreamService` and `LiveFeedService`. Mode defaults to off. With it on,
 nominations are ignored and `StreamService.link` throws `IllegalStateException`.
 
-In ownership mode, `SessionRegistry` tracks join grace only. Until login and
-after logout, `EffectiveAccess` returns an empty player record and ignores
-permission bypasses and revocation allowances. The listener records the join
-time at `HIGHEST` priority before `LinkSessions` authenticates online-mode
-joins at `MONITOR`. At login it uses the same access
-state for the entry message and join kick, then checks the same login again
-before kicking. Time spent logging in counts against join grace.
+The listener reads `Statistic.PLAY_ONE_MINUTE` once per join (20 ticks per
+second). `SessionRegistry` keeps that playtime and the join time in memory.
+`StreamGuardPolicy` uses the longer of ordinary grace and the unused part
+of the first 30 minutes of playtime. Zero ordinary grace disables both.
+
+In ownership mode, until login and after logout, `EffectiveAccess` returns
+an empty player record and ignores permission bypasses and revocation
+allowances. The listener records the join at `HIGHEST` priority before
+`LinkSessions` authenticates online-mode joins at `MONITOR`. Time spent
+logging in counts against grace. The entry message, join kick and automatic
+picker wait for authentication. Delayed actions recheck the same login.
 `StreamService.storedStatus` lets operators inspect the saved state even
 when the player is offline.
 
@@ -57,7 +61,7 @@ same rule to its recipient. The allowance never advertises a live stream.
 
 The deadline stays recorded even after it expires. Reconnecting, restarting,
 linking an offline account or further revocations cannot reset or extend it.
-After login, a recorded deadline suppresses ordinary join grace. Bypasses,
+After login, a recorded deadline suppresses both forms of join grace. Bypasses,
 operator verification and eligible live accounts still allow access. A later check
 that records an eligible account as live clears the player's deadline in the
 same write, so losing the last fresh live link again starts a full two minutes.

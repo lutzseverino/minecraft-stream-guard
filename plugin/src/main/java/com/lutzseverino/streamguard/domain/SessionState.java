@@ -1,9 +1,10 @@
 package com.lutzseverino.streamguard.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
-public record SessionState(UUID playerId, Instant joinedAt) {
+public record SessionState(UUID playerId, Instant joinedAt, Duration playtimeAtJoin) {
 
   public SessionState {
     if (playerId == null) {

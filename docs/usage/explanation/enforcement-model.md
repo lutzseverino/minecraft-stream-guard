@@ -17,6 +17,16 @@ why a server can allow movement and chat while blocking building, containers,
 item transfer, crafting, trading, combat, buckets, and fire. The distinction
 also keeps authentication and stream setup usable on strict servers.
 
+## Join grace
+
+By default, players can use guarded actions during their first 30 minutes
+of playtime on the server. Minecraft tracks that time across visits. A player
+who returns after playing for 10 minutes has 20 minutes left, however long
+they were away. Every join still grants at least the ordinary two minutes,
+so a player with 29 minutes played gets two minutes. These periods never add
+together. Setting `enforcement.grace-period-seconds` to zero disables both.
+Movement, chat, commands and join kicks follow their own rules throughout.
+
 ## Freshness and Failure
 
 Verification is a time-sensitive observation, not permanent identity. Scheduled
@@ -38,7 +48,7 @@ Offline results and provider failures leave ownership and shares intact.
 Ownership mode requires an authenticated session for live checks, feed
 entries, verified access, manual verification, bypasses and revocation
 allowances. Before login and after logout, StreamGuard treats the player as
-unlinked. Ordinary join grace still starts at join. Operators can inspect
+unlinked. Time spent logging in counts against join grace. Operators can inspect
 stored status even when a player is offline.
 
 In ownership mode, StreamGuard evaluates `kick-on-join` at login. The
@@ -51,7 +61,8 @@ share revokes only the recipient’s access to that account. If a revocation
 takes away an authenticated player’s last fresh live account, they get exactly
 two minutes of access. This allowance never advertises a live stream.
 Rejoining, restarting or another revocation cannot extend it. After login,
-the deadline suppresses join grace until a new eligible live check clears it.
+the deadline suppresses both forms of join grace until a new eligible live
+check clears it.
 
 Bypasses are explicit operational exceptions. Temporary bypasses have a bounded
 duration; persistent bypasses remain until removed. Reasons make administrator

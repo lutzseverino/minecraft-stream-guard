@@ -39,6 +39,8 @@ public record StreamGuardSettings(
         new Enforcement(
             Duration.ofSeconds(Math.max(0, reader.integer("enforcement.grace-period-seconds", 0))),
             Duration.ofSeconds(
+                Math.max(0, reader.integer("enforcement.first-time-grace-seconds", 1800))),
+            Duration.ofSeconds(
                 Math.max(5, reader.integer("enforcement.recheck-interval-seconds", 60))),
             guardedActions,
             StateRules.load(reader, "enforcement.unlinked"),
@@ -59,6 +61,7 @@ public record StreamGuardSettings(
 
   public record Enforcement(
       Duration gracePeriod,
+      Duration firstTimeGrace,
       Duration recheckInterval,
       EnumSet<GuardedAction> guardedActions,
       StateRules unlinked,

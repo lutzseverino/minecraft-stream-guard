@@ -24,13 +24,24 @@ entries from the installed catalog and run `/streamguard reload`.
 
 ## `enforcement`
 
-`grace-period-seconds` lets players perform guarded actions for 120 seconds
-after joining by default. Set it to zero to disable this grace period.
+`grace-period-seconds` gives players 120 seconds of guarded actions on each
+join by default. `first-time-grace-seconds` gives new players 1800 seconds
+(30 minutes) of total server playtime to link a channel and go live. Each
+join uses whichever is longer, the ordinary grace or the time left from
+those 30 minutes. Time offline costs nothing. Both settings treat negative
+values as zero.
+
+Set `first-time-grace-seconds` to zero for ordinary grace only. Setting
+`grace-period-seconds` to zero disables both. The separate
+[revocation allowance](../explanation/enforcement-model.md#ownership-and-revocation)
+still applies.
+
 Players who still need to go live see one chat message on join, or at login
 in ownership mode. It points to `/stream setup` for an unlinked account or
 `/stream verify` for a linked one. The time shown is the remaining grace
-period, capped at the join kick delay if a kick is scheduled. An immediate
-kick or no remaining grace leaves the time out.
+period, capped at the join kick delay if a kick is scheduled. The message
+rounds down to whole minutes, or whole seconds below a minute. It omits
+the time if less than one second remains.
 Verified players and players with a bypass skip this message.
 
 Blocked actions show the same next command at most once every three seconds
@@ -65,8 +76,16 @@ administrator verification remains durable and is not expired by this limit.
 
 ## `onboarding`
 
-`enabled` toggles the `/stream setup` flow. `provider-picker` controls the title,
-row count, filler, cancel item, and each provider button. Item definitions accept
+`enabled` controls both `/stream setup` and the automatic provider picker.
+The picker opens once about a second after the entry message. On AuthMe
+servers the delay starts at login, even when ownership mode is off and the
+message appears at join. The player must still be unlinked in the same
+login with no other window open. The picker stays closed if a join kick is
+scheduled or no provider is available. Players can close it and use
+`/stream setup` later.
+
+`provider-picker` controls the title, row count, filler, cancel item, and
+each provider button. Item definitions accept
 `material`, `name`, `lore`, `custom-model-data`, and `glow`; buttons also accept
 `enabled`, `slot`, and `input-hint`.
 

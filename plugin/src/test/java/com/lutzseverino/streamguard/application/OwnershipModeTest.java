@@ -329,7 +329,8 @@ final class OwnershipModeTest {
   @Test
   void reconnectDuringOrAfterAllowanceCannotAddJoinGrace() {
     var grace =
-        new StreamGuardPolicy(EnumSet.allOf(GuardedAction.class), Duration.ofMinutes(5), AGE);
+        new StreamGuardPolicy(
+            EnumSet.allOf(GuardedAction.class), Duration.ofMinutes(5), Duration.ofMinutes(30), AGE);
     populate(ledger);
     sessions.playerJoined(GUEST);
     streams.verify(GUEST, "Guest");

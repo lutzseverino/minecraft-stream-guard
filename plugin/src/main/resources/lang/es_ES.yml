@@ -58,7 +58,11 @@ stream:
     not-live: "sin directo"
     unknown: "desconocido"
   locked:
-    grace: "<white>Puedes jugar <aqua>{seconds} s</aqua> más mientras te preparas.</white>"
+    grace:
+      minute: "<white>Puedes jugar <aqua>{count} minuto</aqua> más mientras te preparas.</white>"
+      minutes: "<white>Puedes jugar <aqua>{count} minutos</aqua> más mientras te preparas.</white>"
+      second: "<white>Puedes jugar <aqua>{count} segundo</aqua> más mientras te preparas.</white>"
+      seconds: "<white>Puedes jugar <aqua>{count} segundos</aqua> más mientras te preparas.</white>"
     interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Necesitas estar en directo para interactuar con el mundo.</white>"
     unlinked:
       join: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Para jugar aquí tienes que estar en directo. Vincula tu cuenta con <aqua>/stream setup</aqua> y empieza a emitir.</white>"

@@ -19,6 +19,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
@@ -73,10 +74,23 @@ public final class BukkitOnboardingFlow implements Listener {
       messages.send(player, "stream.setup.disabled", Map.of());
       return;
     }
+    openPicker(player, false);
+  }
+
+  public void openOnEntry(Player player) {
+    var window = player.getOpenInventory().getType();
+    if (window == InventoryType.CRAFTING || window == InventoryType.CREATIVE) {
+      openPicker(player, true);
+    }
+  }
+
+  private void openPicker(Player player, boolean silent) {
     var picker = pickerFor(player);
+    int size = picker.rows() * 9;
     List<StreamGuardSettings.ProviderButton> buttons =
         picker.providers().stream()
             .filter(StreamGuardSettings.ProviderButton::enabled)
+            .filter(button -> button.slot() < size)
             .filter(
                 button ->
                     accounts != null
@@ -84,6 +98,7 @@ public final class BukkitOnboardingFlow implements Listener {
                         : providerRegistry.linkable(button.providerId()))
             .toList();
     if (buttons.isEmpty()) {
+      if (silent) return;
       if (accounts != null) {
         accounts.unavailable(player);
         return;
@@ -92,7 +107,6 @@ public final class BukkitOnboardingFlow implements Listener {
       return;
     }
 
-    int size = picker.rows() * 9;
     ProviderPickerHolder holder = new ProviderPickerHolder();
     Inventory inventory =
         Bukkit.createInventory(
@@ -111,9 +125,6 @@ public final class BukkitOnboardingFlow implements Listener {
 
     for (StreamGuardSettings.ProviderButton button : buttons) {
       int slot = button.slot();
-      if (slot < 0 || slot >= size) {
-        continue;
-      }
       Map<String, String> placeholders =
           Map.of(
               "platform", button.providerId().displayName(),

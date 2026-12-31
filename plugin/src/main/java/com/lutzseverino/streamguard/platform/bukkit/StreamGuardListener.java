@@ -6,14 +6,17 @@ import com.lutzseverino.streamguard.config.StreamGuardSettings;
 import com.lutzseverino.streamguard.domain.AccessDecision;
 import com.lutzseverino.streamguard.domain.GateState;
 import com.lutzseverino.streamguard.domain.GuardedAction;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.bukkit.Material;
+import org.bukkit.Statistic;
 import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -53,39 +56,49 @@ public final class StreamGuardListener implements Listener {
   private final LongSupplier nanoTime;
   private final AccessService accessService;
   private final SessionRegistry sessionRegistry;
+  private final LinkSessions logins;
   private final BukkitMessages messages;
   private final StreamGuardSettings settings;
   private final BiConsumer<Runnable, Long> schedule;
   private final BlockedRecipes blockedRecipes;
+  private final Consumer<Player> openPicker;
 
   public StreamGuardListener(
       AccessService accessService,
       SessionRegistry sessionRegistry,
+      LinkSessions logins,
       BukkitMessages messages,
       StreamGuardSettings settings,
       BiConsumer<Runnable, Long> schedule,
-      BlockedRecipes blockedRecipes) {
+      BlockedRecipes blockedRecipes,
+      Consumer<Player> openPicker) {
     this(
         accessService,
         sessionRegistry,
+        logins,
         messages,
         settings,
         schedule,
         blockedRecipes,
+        openPicker,
         System::nanoTime);
   }
 
   public StreamGuardListener(
       AccessService accessService,
       SessionRegistry sessionRegistry,
+      LinkSessions logins,
       BukkitMessages messages,
       StreamGuardSettings settings,
       BiConsumer<Runnable, Long> schedule,
       BlockedRecipes blockedRecipes,
+      Consumer<Player> openPicker,
       LongSupplier nanoTime) {
+    this.openPicker = openPicker;
     this.nanoTime = nanoTime;
     this.accessService = accessService;
     this.sessionRegistry = sessionRegistry;
+    this.logins = logins;
     this.messages = messages;
     this.settings = settings;
     this.schedule = schedule;
@@ -96,15 +109,22 @@ public final class StreamGuardListener implements Listener {
   @EventHandler(priority = EventPriority.HIGHEST)
   public void onJoin(PlayerJoinEvent event) {
     Player player = event.getPlayer();
-    sessionRegistry.playerJoined(player.getUniqueId());
+    UUID id = player.getUniqueId();
+    var playtime = Duration.ofMillis(player.getStatistic(Statistic.PLAY_ONE_MINUTE) * 50L);
+    var session = sessionRegistry.playerJoined(id, playtime);
     if (!accessService.ownershipMode()) {
-      handleEntry(player, () -> true);
+      handleEntry(player, () -> sessionRegistry.sessionFor(id) == session);
     }
   }
 
   public void onLogin(Player player, BooleanSupplier sameLogin) {
-    if (accessService.ownershipMode() && sameLogin.getAsBoolean()) {
+    if (!sameLogin.getAsBoolean()) {
+      return;
+    }
+    if (accessService.ownershipMode()) {
       handleEntry(player, sameLogin);
+    } else if (logins.usesAuthMe()) {
+      schedulePicker(player, gateState(player), sameLogin);
     }
   }
 
@@ -337,33 +357,53 @@ public final class StreamGuardListener implements Listener {
     }
     StreamGuardSettings.StateRules rules = stateRules(state);
     String message = messages.render(player, messageKey(state, "join"), Map.of());
-    var remaining = entry.remainingGrace();
-    long seconds = remaining.toSeconds() + (remaining.getNano() == 0 ? 0 : 1);
+    long seconds = entry.remainingGrace().toSeconds();
     if (rules.kickOnJoin()) {
       seconds = Math.min(seconds, rules.kickDelaySeconds());
     }
     if (seconds > 0) {
-      message +=
-          " "
-              + messages.render(
-                  player, "stream.locked.grace", Map.of("seconds", Long.toString(seconds)));
+      long count = seconds >= 60 ? seconds / 60 : seconds;
+      String unit = seconds >= 60 ? "minute" : "second";
+      String key = "stream.locked.grace." + unit + (count == 1 ? "" : "s");
+      message += " " + messages.render(player, key, Map.of("count", Long.toString(count)));
     }
     player.sendMessage(message);
     if (!rules.kickOnJoin()) {
+      // In nomination mode AuthMe delays only the picker, never the message or kick.
+      if (accessService.ownershipMode() || !logins.usesAuthMe()) {
+        schedulePicker(player, state, sameLogin);
+      }
       return;
     }
     long ticks = Math.max(1L, rules.kickDelaySeconds() * 20L);
     schedule.accept(
         () -> {
-          if (!player.isOnline()) {
+          if (!player.isOnline() || !sameLogin.getAsBoolean()) {
             return;
           }
           GateState current = gateState(player);
-          if (stateRules(current).kickOnJoin() && sameLogin.getAsBoolean()) {
+          if (stateRules(current).kickOnJoin()) {
             player.kickPlayer(messages.render(player, messageKey(current, "kick"), Map.of()));
           }
         },
         ticks);
+  }
+
+  private void schedulePicker(Player player, GateState state, BooleanSupplier sameLogin) {
+    if (state != GateState.UNLINKED
+        || !settings.onboarding().enabled()
+        || stateRules(state).kickOnJoin()) {
+      return;
+    }
+    schedule.accept(
+        () -> {
+          if (player.isOnline()
+              && sameLogin.getAsBoolean()
+              && gateState(player) == GateState.UNLINKED) {
+            openPicker.accept(player);
+          }
+        },
+        20L);
   }
 
   private boolean safeCommand(String rawMessage) {

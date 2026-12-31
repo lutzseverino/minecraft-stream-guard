@@ -4,6 +4,7 @@ language:
 
 enforcement:
   grace-period-seconds: 120
+  first-time-grace-seconds: 1800
   recheck-interval-seconds: 60
   unlinked:
     kick-on-join: false

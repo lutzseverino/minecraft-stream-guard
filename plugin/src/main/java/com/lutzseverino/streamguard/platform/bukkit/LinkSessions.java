@@ -103,6 +103,10 @@ public final class LinkSessions implements Listener, OAuthLinking.Sessions {
     join(event.getPlayer());
   }
 
+  boolean usesAuthMe() {
+    return source != null;
+  }
+
   void join(Player player) {
     if (onlineJoin) {
       login(player);

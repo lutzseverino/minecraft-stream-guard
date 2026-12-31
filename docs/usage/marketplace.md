@@ -50,8 +50,10 @@ grants a persistent bypass.
 
 `config.yml` separates player state rules from world-affecting action rules.
 
-- `enforcement.grace-period-seconds` lets players use guarded actions for a while after joining, 120
-  seconds by default.
+- `enforcement.first-time-grace-seconds` gives new players 30 minutes of total server playtime
+  to link a channel and go live by default. Reconnecting resumes the remaining time.
+- `enforcement.grace-period-seconds` sets the minimum grace on each join (120 seconds by default).
+  Set it to zero to disable both forms of join grace.
 - `enforcement.unlinked` controls players who have not linked a stream account.
 - `enforcement.not-live` controls linked players who are not currently live.
 - `enforcement.blocked-actions` controls block break/place, containers, pickup/drop, crafting,
@@ -59,7 +61,8 @@ grants a persistent bypass.
 - `verification.cache` controls how long recent live and offline provider results are reused.
 - `verification.maximum-status-age-seconds` stops stale provider observations from granting access;
   manual administrator verification remains durable.
-- `onboarding.enabled` controls the optional provider-picker setup flow.
+- `onboarding.enabled` opens the provider picker for unlinked players after the entry message
+  when a provider is available and no join kick is scheduled. Use `/stream setup` to reopen it.
 - `onboarding.provider-picker` controls the chest GUI title, rows, filler item, cancel item, and
   provider buttons.
 - `onboarding.chat-input` controls chat input timeout, max length, cancel keyword, and whether to

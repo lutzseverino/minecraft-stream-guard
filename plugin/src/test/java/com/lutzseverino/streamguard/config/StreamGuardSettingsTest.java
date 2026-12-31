@@ -22,6 +22,16 @@ import org.junit.jupiter.api.io.TempDir;
 final class StreamGuardSettingsTest {
 
   @Test
+  void firstTimeGraceAcceptsCustomSecondsAndClampsNegativeValues() {
+    var config = new YamlConfiguration();
+    var reader = new BukkitSettingsReader(config);
+    config.set("enforcement.first-time-grace-seconds", 720);
+    assertEquals(720, StreamGuardSettings.load(reader).enforcement().firstTimeGrace().toSeconds());
+    config.set("enforcement.first-time-grace-seconds", -1);
+    assertEquals(0, StreamGuardSettings.load(reader).enforcement().firstTimeGrace().toSeconds());
+  }
+
+  @Test
   void loadsArbitraryProviderOptionsWithoutTypedProviderRecords() {
     MapSettingsReader reader =
         new MapSettingsReader(

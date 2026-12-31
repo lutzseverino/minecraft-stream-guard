@@ -58,7 +58,11 @@ stream:
     not-live: "sense directe"
     unknown: "desconegut"
   locked:
-    grace: "<white>Pots jugar <aqua>{seconds} s</aqua> més mentre et prepares.</white>"
+    grace:
+      minute: "<white>Pots jugar <aqua>{count} minut</aqua> més mentre et prepares.</white>"
+      minutes: "<white>Pots jugar <aqua>{count} minuts</aqua> més mentre et prepares.</white>"
+      second: "<white>Pots jugar <aqua>{count} segon</aqua> més mentre et prepares.</white>"
+      seconds: "<white>Pots jugar <aqua>{count} segons</aqua> més mentre et prepares.</white>"
     interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Has d'emetre en directe per interactuar amb el món.</white>"
     unlinked:
       join: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per jugar aquí has d'emetre en directe. Vincula el teu compte amb <aqua>/stream setup</aqua> i comença a emetre.</white>"
