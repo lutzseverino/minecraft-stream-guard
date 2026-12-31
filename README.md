@@ -40,8 +40,8 @@ status with `/stream status`. Open the deployed wall to select a live streamer.
 > By default, StreamGuard trusts players to name their own channel and only checks
 > that it is live. To make players prove a channel is theirs by signing in with
 > Twitch or Google, turn on
-> [ownership verification](docs/usage/how-to/verify-account-ownership.md). Release
-> 1.0.0 does not include it; build the plugin from source to use it.
+> [ownership verification](docs/usage/how-to/verify-account-ownership.md). It
+> came with release 1.1.0.
 
 ## Development
 
