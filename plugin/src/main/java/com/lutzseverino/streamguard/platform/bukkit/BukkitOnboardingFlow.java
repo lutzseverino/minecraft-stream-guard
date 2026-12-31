@@ -5,7 +5,6 @@ import com.lutzseverino.streamguard.application.StreamService;
 import com.lutzseverino.streamguard.config.StreamGuardSettings;
 import com.lutzseverino.streamguard.domain.PlayerAccessRecord;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
-import com.lutzseverino.streamguard.i18n.MessageService;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,27 +26,26 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.plugin.Plugin;
 
 @SuppressWarnings("deprecation")
 public final class BukkitOnboardingFlow implements Listener {
 
   private final BukkitAccounts accounts;
-  private final JavaPlugin plugin;
+  private final Plugin plugin;
   private final StreamService streamService;
   private final StreamProviderRegistry providerRegistry;
   private final BukkitStreamVerificationRunner verificationRunner;
-  private final MessageService messages;
+  private final BukkitMessages messages;
   private final StreamGuardSettings.Onboarding settings;
-  private final StreamGuardSettings.ProviderPicker picker;
   private final Map<UUID, PendingInput> pendingInputs = new ConcurrentHashMap<>();
 
   public BukkitOnboardingFlow(
-      JavaPlugin plugin,
+      Plugin plugin,
       StreamService streamService,
       StreamProviderRegistry providerRegistry,
       BukkitStreamVerificationRunner verificationRunner,
-      MessageService messages,
+      BukkitMessages messages,
       StreamGuardSettings.Onboarding settings,
       BukkitAccounts accounts) {
     this.accounts = accounts;
@@ -57,8 +55,13 @@ public final class BukkitOnboardingFlow implements Listener {
     this.verificationRunner = verificationRunner;
     this.messages = messages;
     this.settings = settings;
-    this.picker =
-        settings.providerPicker().withDefaults(messages::defaultTemplate, accounts != null);
+  }
+
+  private StreamGuardSettings.ProviderPicker pickerFor(Player player) {
+    var locale = messages.locale(player);
+    return settings
+        .providerPicker()
+        .withDefaults(key -> messages.catalog().template(locale, key), accounts != null);
   }
 
   public void open(Player player) {
@@ -67,9 +70,10 @@ public final class BukkitOnboardingFlow implements Listener {
         accounts.usage(player, false);
         return;
       }
-      player.sendMessage(messages.renderLegacyDefault("stream.setup.disabled", Map.of()));
+      messages.send(player, "stream.setup.disabled", Map.of());
       return;
     }
+    var picker = pickerFor(player);
     List<StreamGuardSettings.ProviderButton> buttons =
         picker.providers().stream()
             .filter(StreamGuardSettings.ProviderButton::enabled)
@@ -84,7 +88,7 @@ public final class BukkitOnboardingFlow implements Listener {
         accounts.unavailable(player);
         return;
       }
-      player.sendMessage(messages.renderLegacyDefault("stream.setup.no-providers", Map.of()));
+      messages.send(player, "stream.setup.no-providers", Map.of());
       return;
     }
 
@@ -92,7 +96,7 @@ public final class BukkitOnboardingFlow implements Listener {
     ProviderPickerHolder holder = new ProviderPickerHolder();
     Inventory inventory =
         Bukkit.createInventory(
-            holder, size, messages.renderLegacyTemplate(picker.title(), Map.of()));
+            holder, size, messages.catalog().renderLegacyTemplate(picker.title(), Map.of()));
     holder.setInventory(inventory);
 
     if (picker.fillEmptySlots()) {
@@ -116,7 +120,7 @@ public final class BukkitOnboardingFlow implements Listener {
               "provider", button.providerId().value(),
               "input_hint", button.inputHint());
       inventory.setItem(slot, item(button.item(), placeholders));
-      holder.addProvider(slot, button.providerId(), button.inputHint());
+      holder.addProvider(slot, button.providerId());
     }
 
     player.openInventory(inventory);
@@ -127,12 +131,12 @@ public final class BukkitOnboardingFlow implements Listener {
     if (input != null) {
       input.timeoutTask().cancel();
       if (notify) {
-        player.sendMessage(messages.renderLegacyDefault("stream.setup.input.cancelled", Map.of()));
+        messages.send(player, "stream.setup.input.cancelled", Map.of());
       }
       return;
     }
     if (notify) {
-      player.sendMessage(messages.renderLegacyDefault("stream.setup.input.none", Map.of()));
+      messages.send(player, "stream.setup.input.none", Map.of());
     }
   }
 
@@ -155,22 +159,18 @@ public final class BukkitOnboardingFlow implements Listener {
     }
     if (event.getRawSlot() == holder.cancelSlot()) {
       player.closeInventory();
-      player.sendMessage(messages.renderLegacyDefault("stream.setup.input.cancelled", Map.of()));
+      messages.send(player, "stream.setup.input.cancelled", Map.of());
       return;
     }
-    ProviderChoice choice = holder.providerAt(event.getRawSlot());
-    if (choice == null) {
+    StreamProviderId provider = holder.providerAt(event.getRawSlot());
+    if (provider == null) {
       return;
     }
     player.closeInventory();
-    choose(player, choice.providerId(), choice.inputHint());
-  }
-
-  public void choose(Player player, StreamProviderId provider, String hint) {
     if (accounts != null) {
       accounts.start(player, provider);
     } else {
-      startChatInput(player, new ProviderChoice(provider, hint));
+      startChatInput(player, provider);
     }
   }
 
@@ -200,7 +200,7 @@ public final class BukkitOnboardingFlow implements Listener {
     cancel(event.getPlayer(), false);
   }
 
-  private void startChatInput(Player player, ProviderChoice choice) {
+  private void startChatInput(Player player, StreamProviderId provider) {
     cancel(player, false);
     var timeoutTask =
         plugin
@@ -211,21 +211,28 @@ public final class BukkitOnboardingFlow implements Listener {
                 () -> {
                   PendingInput removed = pendingInputs.remove(player.getUniqueId());
                   if (removed != null && player.isOnline()) {
-                    player.sendMessage(
-                        messages.renderLegacyDefault("stream.setup.input.expired", Map.of()));
+                    messages.send(player, "stream.setup.input.expired", Map.of());
                   }
                 },
                 settings.chatInput().timeoutSeconds() * 20L);
-    pendingInputs.put(
-        player.getUniqueId(),
-        new PendingInput(choice.providerId(), choice.inputHint(), timeoutTask));
-    player.sendMessage(
-        messages.renderLegacyDefault(
-            "stream.setup.input.prompt",
-            Map.of(
-                "platform", choice.providerId().displayName(),
-                "input_hint", choice.inputHint(),
-                "cancel", settings.chatInput().cancelKeyword())));
+    pendingInputs.put(player.getUniqueId(), new PendingInput(provider, timeoutTask));
+    prompt(player, provider, "stream.setup.input.prompt");
+  }
+
+  private void prompt(Player player, StreamProviderId provider, String key) {
+    String hint =
+        pickerFor(player).providers().stream()
+            .filter(button -> button.providerId().equals(provider))
+            .map(StreamGuardSettings.ProviderButton::inputHint)
+            .findFirst()
+            .orElse(provider.displayName());
+    messages.send(
+        player,
+        key,
+        Map.of(
+            "platform", provider.displayName(),
+            "input_hint", hint,
+            "cancel", settings.chatInput().cancelKeyword()));
   }
 
   private void completeChatInput(Player player, PendingInput pending, String input) {
@@ -235,20 +242,14 @@ public final class BukkitOnboardingFlow implements Listener {
       return;
     }
     if (trimmed.isBlank()) {
-      player.sendMessage(
-          messages.renderLegacyDefault(
-              "stream.setup.input.empty",
-              Map.of(
-                  "platform", pending.providerId().displayName(),
-                  "input_hint", pending.inputHint(),
-                  "cancel", settings.chatInput().cancelKeyword())));
+      prompt(player, pending.providerId(), "stream.setup.input.empty");
       return;
     }
     if (trimmed.length() > settings.chatInput().maxLength()) {
-      player.sendMessage(
-          messages.renderLegacyDefault(
-              "stream.setup.input.too-long",
-              Map.of("max", Integer.toString(settings.chatInput().maxLength()))));
+      messages.send(
+          player,
+          "stream.setup.input.too-long",
+          Map.of("max", Integer.toString(settings.chatInput().maxLength())));
       return;
     }
     PendingInput removed = pendingInputs.remove(player.getUniqueId());
@@ -258,12 +259,12 @@ public final class BukkitOnboardingFlow implements Listener {
     removed.timeoutTask().cancel();
     PlayerAccessRecord accessRecord =
         streamService.link(player.getUniqueId(), player.getName(), removed.providerId(), trimmed);
-    player.sendMessage(
-        messages.renderLegacyDefault(
-            "stream.link.saved",
-            Map.of(
-                "platform", accessRecord.streamLink().providerId().displayName(),
-                "channel", accessRecord.streamLink().channel())));
+    messages.send(
+        player,
+        "stream.link.saved",
+        Map.of(
+            "platform", accessRecord.streamLink().providerId().displayName(),
+            "channel", accessRecord.streamLink().channel()));
     if (settings.chatInput().verifyAfterLink()) {
       verificationRunner.verify(player);
     }
@@ -277,11 +278,11 @@ public final class BukkitOnboardingFlow implements Listener {
     ItemStack stack = new ItemStack(material);
     ItemMeta meta = stack.getItemMeta();
     if (meta != null) {
-      meta.setDisplayName(messages.renderLegacyTemplate(item.name(), placeholders));
+      meta.setDisplayName(messages.catalog().renderLegacyTemplate(item.name(), placeholders));
       if (!item.lore().isEmpty()) {
         meta.setLore(
             item.lore().stream()
-                .map(line -> messages.renderLegacyTemplate(line, placeholders))
+                .map(line -> messages.catalog().renderLegacyTemplate(line, placeholders))
                 .toList());
       }
       if (item.customModelData() > 0) {
@@ -303,13 +304,11 @@ public final class BukkitOnboardingFlow implements Listener {
   }
 
   private record PendingInput(
-      StreamProviderId providerId, String inputHint, org.bukkit.scheduler.BukkitTask timeoutTask) {}
-
-  private record ProviderChoice(StreamProviderId providerId, String inputHint) {}
+      StreamProviderId providerId, org.bukkit.scheduler.BukkitTask timeoutTask) {}
 
   static final class ProviderPickerHolder implements InventoryHolder {
 
-    private final Map<Integer, ProviderChoice> providersBySlot = new HashMap<>();
+    private final Map<Integer, StreamProviderId> providersBySlot = new HashMap<>();
     private Inventory inventory;
     private int cancelSlot = -1;
 
@@ -325,11 +324,11 @@ public final class BukkitOnboardingFlow implements Listener {
       return cancelSlot;
     }
 
-    void addProvider(int slot, StreamProviderId providerId, String inputHint) {
-      providersBySlot.put(slot, new ProviderChoice(providerId, inputHint));
+    void addProvider(int slot, StreamProviderId providerId) {
+      providersBySlot.put(slot, providerId);
     }
 
-    private ProviderChoice providerAt(int slot) {
+    private StreamProviderId providerAt(int slot) {
       return providersBySlot.get(slot);
     }
 

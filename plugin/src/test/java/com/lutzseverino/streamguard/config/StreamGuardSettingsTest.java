@@ -44,13 +44,13 @@ final class StreamGuardSettingsTest {
   }
 
   @Test
-  void shippedPickerFollowsPluginLanguageUnlessTextIsConfigured(@TempDir Path lang)
+  void shippedPickerFollowsClientLanguageUnlessTextIsConfigured(@TempDir Path lang)
       throws Exception {
     var config = new YamlConfiguration();
     try (var input = getClass().getResourceAsStream("/config.yml")) {
       config.load(new InputStreamReader(input, StandardCharsets.UTF_8));
     }
-    var spanish = picker(config, lang, false);
+    var spanish = picker(config, lang, "fr-FR", false);
     assertTrue(spanish.title().contains("Elige"));
     assertTrue(spanish.cancel().name().contains("Cancelar"));
     assertTrue(spanish.cancel().lore().get(0).contains("Cerrar"));
@@ -61,11 +61,19 @@ final class StreamGuardSettingsTest {
     assertEquals("nombre de usuario", twitch.inputHint());
     assertTrue(spanish.providers().get(1).inputHint().contains("identificador"));
     assertTrue(
-        picker(config, lang, true).providers().get(0).item().lore().get(0).contains("verificar"));
-    config.set("language.default-locale", "en_US");
-    assertTrue(picker(config, lang, false).title().contains("Choose"));
-    config.set("language.default-locale", "ca_ES");
-    assertTrue(picker(config, lang, false).title().contains("Tria"));
+        picker(config, lang, "es-MX", true)
+            .providers()
+            .get(0)
+            .item()
+            .lore()
+            .get(0)
+            .contains("verificar"));
+    assertTrue(picker(config, lang, "en-GB", false).title().contains("Choose"));
+    var catalan = picker(config, lang, "ca-ES", false);
+    assertTrue(catalan.title().contains("Tria"));
+    assertTrue(catalan.cancel().name().contains("Cancel·la"));
+    assertTrue(catalan.providers().get(0).item().lore().get(0).contains("Fes clic"));
+    assertEquals("el teu nom d’usuari", catalan.providers().get(0).inputHint());
 
     String path = "onboarding.provider-picker.";
     config.set(path + "title", "<gold>Pick</gold>");
@@ -75,7 +83,7 @@ final class StreamGuardSettingsTest {
     config.set(path + "providers.twitch.lore", List.of("First", "Second"));
     config.set(path + "providers.twitch.input-hint", "Login");
     for (boolean ownership : List.of(false, true)) {
-      var custom = picker(config, lang, ownership);
+      var custom = picker(config, lang, "ca-ES", ownership);
       assertEquals("<gold>Pick</gold>", custom.title());
       assertEquals("Back", custom.cancel().name());
       assertTrue(custom.cancel().lore().isEmpty());
@@ -87,13 +95,13 @@ final class StreamGuardSettingsTest {
   }
 
   private StreamGuardSettings.ProviderPicker picker(
-      YamlConfiguration config, Path lang, boolean ownership) {
+      YamlConfiguration config, Path lang, String client, boolean ownership) {
     var settings = StreamGuardSettings.load(new BukkitSettingsReader(config));
     var messages = new MessageService(lang.toFile(), settings.language().defaultLocale(), "en_US");
     return settings
         .onboarding()
         .providerPicker()
-        .withDefaults(messages::defaultTemplate, ownership);
+        .withDefaults(key -> messages.template(messages.clientLocale(client), key), ownership);
   }
 
   @Test

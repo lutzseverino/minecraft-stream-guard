@@ -33,6 +33,7 @@ import com.lutzseverino.streamguard.i18n.MessageService;
 import com.lutzseverino.streamguard.infrastructure.JsonVerifiedAccountStore;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitAccounts;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitLiveFeedServer;
+import com.lutzseverino.streamguard.platform.bukkit.BukkitMessages;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitOnboardingFlow;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitSettingsReader;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitStreamVerificationRunner;
@@ -82,6 +83,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerTakeLecternBookEvent;
@@ -89,6 +91,7 @@ import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredListener;
+import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -107,6 +110,8 @@ class AccountRuntimeTest {
   private final UUID guest = UUID.randomUUID();
   private final UUID operator = UUID.randomUUID();
   private final AccountId account = new AccountId(TWITCH, "stable");
+  private final Map<UUID, Locale> locales = new HashMap<>();
+  private final List<String> kickMessages = new ArrayList<>();
   private final List<String> ownerChat = new ArrayList<>();
   private final List<String> chat = new ArrayList<>();
   private final List<Runnable> main = new CopyOnWriteArrayList<>();
@@ -137,6 +142,15 @@ class AccountRuntimeTest {
           chat.add(BaseComponent.toPlainText(parts));
         }
       };
+  private final BukkitScheduler scheduler =
+      (BukkitScheduler)
+          Proxy.newProxyInstance(
+              getClass().getClassLoader(),
+              new Class<?>[] {BukkitScheduler.class},
+              (p, method, args) -> {
+                if (method.getName().equals("runTask")) ((Runnable) args[1]).run();
+                return null;
+              });
   private final Server server =
       (Server)
           Proxy.newProxyInstance(
@@ -144,6 +158,7 @@ class AccountRuntimeTest {
               new Class<?>[] {Server.class},
               (p, m, a) ->
                   switch (m.getName()) {
+                    case "getScheduler" -> scheduler;
                     case "getOfflinePlayer" -> player("guest".equals(a[0]) ? guest : owner);
                     case "getPlayerExact" -> "owner".equals(a[0]) ? player(owner) : null;
                     case "getOfflinePlayerIfCached" -> "guest".equals(a[0]) ? player(guest) : null;
@@ -167,6 +182,7 @@ class AccountRuntimeTest {
                   case "isOp" -> operator.equals(id);
                   case "kickPlayer" -> {
                     kicked.add(id);
+                    kickMessages.add((String) a[0]);
                     yield null;
                   }
                   case "closeInventory" -> null;
@@ -175,7 +191,7 @@ class AccountRuntimeTest {
                   case "isOnline", "hasPlayedBefore" -> true;
                   case "getServer" -> server;
                   case "spigot" -> bridge;
-                  case "locale" -> Locale.forLanguageTag("ca-ES");
+                  case "locale" -> locales.getOrDefault(id, Locale.forLanguageTag("ca-ES"));
                   case "hasPermission" ->
                       (id == null || operator.equals(id))
                           && Set.of(
@@ -232,7 +248,7 @@ class AccountRuntimeTest {
   private AccessService access;
   private StreamCommand command;
   private StreamGuardAdminCommand admin;
-  private MessageService messages;
+  private BukkitMessages messages;
   private Path directory;
 
   private record Config(boolean enabled, String origin, String file, boolean strict)
@@ -282,7 +298,7 @@ class AccountRuntimeTest {
   void setup() throws Exception {
     directory = Files.createDirectory(temp.resolve("plugin"));
     String file = Files.writeString(temp.resolve("enrollment"), "{}").toString();
-    messages = new MessageService(directory.toFile(), "en_US", "en_US");
+    messages = new BukkitMessages(new MessageService(directory.toFile(), "es_ES", "en_US"));
     var loaded = open(new Config(true, "https://example.test", file));
     wire(
         new AccountRuntime(
@@ -306,7 +322,9 @@ class AccountRuntimeTest {
     plugin =
         (Plugin)
             Proxy.newProxyInstance(
-                getClass().getClassLoader(), new Class<?>[] {Plugin.class}, (p, m, a) -> logger);
+                getClass().getClassLoader(),
+                new Class<?>[] {Plugin.class},
+                (p, m, a) -> m.getName().equals("getServer") ? server : logger);
     http =
         new BukkitLiveFeedServer(
             plugin, null, new LiveFeed(false, "127.0.0.1", 0, "/api/live", 10, 60, List.of()));
@@ -323,7 +341,7 @@ class AccountRuntimeTest {
             registry);
     onboarding =
         new BukkitOnboardingFlow(
-            null, streams, registry, null, messages, settings.onboarding(), accounts);
+            plugin, streams, registry, null, messages, settings.onboarding(), accounts);
     command =
         new StreamCommand(
             streams,
@@ -484,17 +502,74 @@ class AccountRuntimeTest {
 
   @Test
   void successfulBypassNotifiesOnlyAnOnlineRecipient() {
+    locales.put(operator, Locale.US);
     runAdmin(operator, "bypass", "grant", "owner", "5h");
     assertTrue(ownerChat.isEmpty());
     runAdmin(operator, "bypass", "grant", "owner", "20m");
     assertEquals(1, ownerChat.size());
-    assertTrue(ownerChat.get(0).contains("play without streaming"));
+    assertTrue(ownerChat.get(0).contains("pots jugar sense emetre"), ownerChat.toString());
     assertEquals(GateState.BYPASSED, access.gateState(owner, "owner", false));
     chat.clear();
     runAdmin(operator, "bypass", "grant", "guest");
     assertEquals(1, chat.size());
     said("Bypass granted");
     assertEquals(GateState.BYPASSED, access.gateState(guest, "guest", false));
+  }
+
+  @Test
+  void commandsFollowTheCurrentClientAndConsoleUsesTheServerDefault() {
+    runtime.stop();
+    wire(open(new Config(false, "", "")));
+    runPlayer(owner, "status");
+    said("Encara no tens");
+    runPlayer(owner, "cancel");
+    said("No tens cap vinculació");
+    streams.link(owner, "owner", TWITCH, "channel");
+    runPlayer(owner, "status");
+    assertFalse(chat.get(0).contains("Stream link changed"));
+    said("El teu compte està vinculat");
+    locales.put(owner, Locale.US);
+    runPlayer(owner, "status");
+    said("Your account is linked");
+    locales.put(owner, Locale.FRENCH);
+    runPlayer(owner, "status");
+    said("Tu cuenta está vinculada");
+    runAdmin(null, "bypass", "grant", "guest");
+    said("Bypass concedido");
+    command.onCommand(sender(null), null, "stream", new String[0]);
+    said("Solo los jugadores");
+  }
+
+  @Test
+  void setupPromptAndRetryUseCurrentLanguageAndKeepConfiguredHints() {
+    var config = new YamlConfiguration();
+    String path = "onboarding.provider-picker.providers.twitch.";
+    config.set(path + "slot", 11);
+    runtime.stop();
+    wire(open(new BukkitSettingsReader(config)));
+    var player = player(owner);
+    onboarding.onInventoryClick(TestInventoryView.picker(player, 11).click(11));
+    said("el teu nom d’usuari");
+    locales.put(owner, Locale.US);
+    onboarding.onChatInput(new AsyncPlayerChatEvent(false, player, " ", Set.of()));
+    said("channel name");
+
+    runtime.stop();
+    config.set(path + "input-hint", "Custom hint");
+    wire(open(new BukkitSettingsReader(config)));
+    onboarding.onInventoryClick(TestInventoryView.picker(player, 11).click(11));
+    said("Custom hint");
+  }
+
+  @Test
+  void kickUsesTheLanguageAtRemoval() {
+    var player = player(guest);
+    locales.put(guest, Locale.US);
+    join(player, false);
+    said("You need to be live");
+    locales.put(guest, Locale.forLanguageTag("val-ES"));
+    kicks.get(0).run();
+    assertTrue(kickMessages.get(0).contains("Vincula el teu compte"));
   }
 
   @Test
@@ -514,6 +589,7 @@ class AccountRuntimeTest {
         assertTrue(click.isCancelled());
       }
       assertEquals(1, chat.size());
+      assertTrue(chat.get(0).contains("Per interactuar amb el món"), chat.toString());
       said(id.equals(owner) ? "/stream verify" : "/stream setup");
     }
     var chest = TestInventoryView.chest(player(guest));
@@ -527,7 +603,7 @@ class AccountRuntimeTest {
 
   @Test
   void setupStartsTheSameFlowAndNewLinkSupersedesIt() throws Exception {
-    onboarding.choose(player(owner), TWITCH, "channel");
+    onboarding.onInventoryClick(TestInventoryView.picker(player(owner), 11).click(11));
     said("Obre aquest enllaç");
     var previous = callback();
     runPlayer(owner, "link", "twitch");
@@ -562,8 +638,11 @@ class AccountRuntimeTest {
     assertEquals(account, runtime.ledger.eligible(owner).get(0).id());
     assertEquals(GateState.NOT_LIVE, access.gateState(owner, "owner", false));
     assertTrue(chat.isEmpty());
+    locales.put(owner, Locale.US);
     main.remove(0).run();
+    assertTrue(chat.get(0).contains("verified streaming account"));
     said("<red>Title</red>");
+    locales.remove(owner);
     assertEquals(GateState.VERIFIED, access.gateState(owner, "owner", false));
     runPlayer(owner, "status");
     said("El teu compte verificat");
@@ -592,7 +671,7 @@ class AccountRuntimeTest {
     said("propietari");
     runtime.ledger.link(owner, account, "channel");
     runAdmin(owner, "share", "add", "twitch", "owner", "guest");
-    said("permission");
+    said("No tens permís");
     runAdmin(operator, "share", "add", "twitch", "owner", "unknown");
     said("No coneixem");
     assertTrue(runtime.ledger.grants(account).isEmpty());
@@ -746,10 +825,10 @@ class AccountRuntimeTest {
     runPlayer(owner, "verify");
     said("Encara no tens");
     runAdmin(operator, "status", "owner");
-    said(messages.renderLegacyDefault("admin.status", Map.of("player", "owner", "state", "live")));
+    said("en directe");
     sessions.playerLeft(owner);
     runAdmin(operator, "status", "owner");
-    said(messages.renderLegacyDefault("admin.status", Map.of("player", "owner", "state", "live")));
+    said("en directe");
   }
 
   @Test
@@ -863,7 +942,6 @@ class AccountRuntimeTest {
   @Test
   void plainJoinShowsConfiguredGraceOnceAndSkipsVerifiedAndBypassedPlayers() {
     runtime.stop();
-    messages = new MessageService(directory.toFile(), "es_ES", "en_US");
     wire(open(new Config(false, "", "")));
     var guard =
         guardAfterJoin(
@@ -872,7 +950,8 @@ class AccountRuntimeTest {
     guard.onJoin(new PlayerJoinEvent(player(guest), (String) null));
     guard.onLogin(player(guest), () -> true);
     assertEquals(1, chat.size());
-    assertTrue(chat.get(0).contains("estar en directo"));
+    assertTrue(chat.get(0).contains("Per jugar aquí"), chat.toString());
+    assertTrue(chat.get(0).contains("Pots jugar"));
     assertTrue(chat.get(0).contains("37 s"));
     said("/stream setup");
 
@@ -914,7 +993,7 @@ class AccountRuntimeTest {
     String line = chat.get(0);
     assertTrue(line.contains("/stream setup"));
     switch (kickDelay) {
-      case 0 -> assertFalse(line.contains("while you get ready"), line);
+      case 0 -> assertFalse(line.contains("Pots jugar"), line);
       case 30 -> assertTrue(line.contains("30 s"), line);
       case 180 -> assertTrue(line.contains("120 s"), line);
     }
@@ -965,7 +1044,7 @@ class AccountRuntimeTest {
     assertTrue(chat.isEmpty());
     fire(new LoginEvent(player));
     assertEquals(1, chat.size());
-    assertFalse(chat.get(0).contains("while you get ready"));
+    assertFalse(chat.get(0).contains("Pots jugar"));
     said("/stream verify");
   }
 
@@ -982,7 +1061,7 @@ class AccountRuntimeTest {
     assertTrue(chat.get(0).contains("75 s"));
     said("/stream setup");
     guardAfterJoin(policy, Duration.ofSeconds(130)).onLogin(player, () -> true);
-    assertFalse(chat.get(0).contains("while you get ready"));
+    assertFalse(chat.get(0).contains("Pots jugar"));
     said("/stream setup");
 
     runtime.ledger.link(owner, account, "channel");
@@ -996,7 +1075,7 @@ class AccountRuntimeTest {
             new StreamGuardPolicy(EnumSet.allOf(GuardedAction.class), Duration.ofHours(2)),
             Duration.ofHours(1));
     afterAllowance.onLogin(player, () -> true);
-    assertFalse(chat.get(0).contains("while you get ready"));
+    assertFalse(chat.get(0).contains("Pots jugar"));
     said("/stream setup");
   }
 

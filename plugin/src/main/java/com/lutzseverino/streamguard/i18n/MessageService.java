@@ -15,7 +15,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -24,7 +23,6 @@ public final class MessageService {
 
   private final MiniMessage miniMessage = MiniMessage.miniMessage();
   private final LegacyComponentSerializer legacyText = LegacyComponentSerializer.legacySection();
-  private final PlainTextComponentSerializer plainText = PlainTextComponentSerializer.plainText();
   private final Map<String, Map<String, String>> bundles;
   private final String defaultLocale;
   private final String fallbackLocale;
@@ -49,32 +47,15 @@ public final class MessageService {
     this.bundles = Map.copyOf(bundles);
   }
 
-  public Component render(String locale, String key, Map<String, String> placeholders) {
-    String template = lookup(normalize(locale), key);
-    return renderTemplate(template, placeholders);
-  }
-
-  public String defaultTemplate(String key) {
-    return lookup(defaultLocale, key);
-  }
-
-  public Component renderDefault(String key, Map<String, String> placeholders) {
-    return render(defaultLocale, key, placeholders);
-  }
-
-  public String renderPlainDefault(String key, Map<String, String> placeholders) {
-    return plainText.serialize(renderDefault(key, placeholders));
-  }
-
-  public String renderLegacyDefault(String key, Map<String, String> placeholders) {
-    return legacyText.serialize(renderDefault(key, placeholders));
+  private Component render(String locale, String key, Map<String, String> placeholders) {
+    return renderTemplate(template(locale, key), placeholders);
   }
 
   public String renderLegacyTemplate(String template, Map<String, String> placeholders) {
     return legacyText.serialize(renderTemplate(template, placeholders));
   }
 
-  public Component renderTemplate(String template, Map<String, String> placeholders) {
+  Component renderTemplate(String template, Map<String, String> placeholders) {
     String rendered = template == null ? "" : template;
     for (Map.Entry<String, String> entry : placeholders.entrySet()) {
       if (!entry.getKey().equals("account")) {
@@ -127,8 +108,8 @@ public final class MessageService {
     }
   }
 
-  private String lookup(String locale, String key) {
-    for (String language : List.of(locale, fallbackLocale, "en_US")) {
+  public String template(String locale, String key) {
+    for (String language : List.of(normalize(locale), fallbackLocale, "en_US")) {
       String template = bundles.getOrDefault(language, Map.of()).get(key);
       if (template != null) {
         return template;
@@ -137,7 +118,7 @@ public final class MessageService {
     return "<red>" + key + "</red>";
   }
 
-  public String linkLocale(String client) {
+  public String clientLocale(String client) {
     String language = client.toLowerCase(Locale.ROOT);
     if (language.startsWith("es")) {
       return "es_ES";
@@ -157,7 +138,7 @@ public final class MessageService {
 
   public String page(String locale, String key, Map<String, String> values) {
     // Web copy is plain text. Insert the player last so names stay literal.
-    return lookup(normalize(locale), "web." + key)
+    return template(locale, "web." + key)
         .replace("{provider}", values.getOrDefault("provider", ""))
         .replace("{player}", values.getOrDefault("player", ""));
   }

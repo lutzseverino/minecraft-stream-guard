@@ -41,7 +41,7 @@ verification:
 onboarding:
   enabled: true
   provider-picker:
-    # Omit title, name, lore and input-hint to use the plugin language.
+    # Omit title, name, lore and input-hint to use the player's language.
     rows: 3
     fill-empty-slots: true
     filler:

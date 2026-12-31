@@ -36,12 +36,13 @@ final class MessageServiceTest {
     Files.writeString(lang.resolve("en_US.yml"), "stream:\n  link:\n    saved: old\n");
     Files.writeString(lang.resolve("ca_ES.yml"), "stream:\n  link:\n    taken: custom\n");
     var messages = new MessageService(lang.toFile(), "es_ES", "en_US");
-    assertEquals("ca_ES", messages.linkLocale("val_ES"));
-    assertEquals("ca_ES", messages.linkLocale("ca-AD"));
-    assertEquals("en_US", messages.linkLocale("en_GB"));
-    assertEquals("es_ES", messages.linkLocale("es_MX"));
-    assertEquals("es_ES", messages.linkLocale("fr_FR"));
-    assertEquals("anterior", messages.renderPlainDefault("stream.link.saved", Map.of()));
+    assertEquals("ca_ES", messages.clientLocale("val_ES"));
+    assertEquals("ca_ES", messages.clientLocale("ca-AD"));
+    assertEquals("en_US", messages.clientLocale("en_GB"));
+    assertEquals("es_ES", messages.clientLocale("es_MX"));
+    assertEquals("es_ES", messages.clientLocale("fr_FR"));
+    assertEquals(
+        "anterior", messages.legacy(messages.clientLocale(""), "stream.link.saved", Map.of()));
     assertEquals("custom", messages.legacy("ca_ES", "stream.link.taken", Map.of()));
     assertTrue(
         messages
@@ -55,7 +56,9 @@ final class MessageServiceTest {
                 Map.of("provider", "YouTube", "account", "<red>Title</red>"))
             .contains("<red>Title</red>"));
     assertTrue(
-        messages.renderPlainDefault("stream.link.start", Map.of()).contains("Abre este enlace"));
+        messages
+            .legacy(messages.clientLocale(""), "stream.link.start", Map.of())
+            .contains("Abre este enlace"));
     for (var language : List.of("ca_ES", "es_ES", "en_US")) {
       for (var result : Outcome.values()) {
         if (result != Outcome.LINKED)

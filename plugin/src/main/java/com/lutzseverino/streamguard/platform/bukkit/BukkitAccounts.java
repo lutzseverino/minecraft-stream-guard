@@ -5,7 +5,6 @@ import com.lutzseverino.streamguard.application.StreamProviderRegistry;
 import com.lutzseverino.streamguard.application.VerifiedAccountLedger;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
 import com.lutzseverino.streamguard.domain.VerifiedAccount;
-import com.lutzseverino.streamguard.i18n.MessageService;
 import com.lutzseverino.streamguard.infrastructure.OAuthHttpHandler;
 import java.util.List;
 import java.util.Map;
@@ -22,14 +21,14 @@ import org.bukkit.plugin.IllegalPluginAccessException;
 public final class BukkitAccounts {
   static final List<String> PROVIDERS = List.of("twitch", "youtube");
   private final VerifiedAccountLedger ledger;
-  private final MessageService messages;
+  private final BukkitMessages messages;
   private final OAuthHttpHandler handler;
   private final List<String> linkable;
   private final OAuthLinking.Sessions sessions;
 
   public BukkitAccounts(
       VerifiedAccountLedger ledger,
-      MessageService messages,
+      BukkitMessages messages,
       OAuthLinking.Sessions sessions,
       OAuthHttpHandler handler,
       StreamProviderRegistry registry,
@@ -52,12 +51,8 @@ public final class BukkitAccounts {
     return linkable;
   }
 
-  private String locale(CommandSender sender) {
-    return messages.linkLocale(sender instanceof Player player ? player.locale().toString() : "");
-  }
-
   private void send(CommandSender sender, String key, Map<String, String> values) {
-    sender.sendMessage(messages.legacy(locale(sender), "stream.link." + key, values));
+    messages.send(sender, "stream.link." + key, values);
   }
 
   void usage(CommandSender sender, boolean admin) {
@@ -73,15 +68,15 @@ public final class BukkitAccounts {
       send(player, "unavailable", Map.of("command", "/stream link " + provider.value()));
       return;
     }
-    String locale = locale(player);
+    String locale = messages.locale(player);
     handler
         .create(player.getUniqueId(), player.getName(), provider, locale)
         .ifPresentOrElse(
             url ->
                 clickable(
                     player,
-                    messages.legacy(
-                        locale,
+                    messages.render(
+                        player,
                         "stream.link.start",
                         Map.of("url", url, "provider", provider.displayName())),
                     url),
@@ -215,7 +210,7 @@ public final class BukkitAccounts {
   }
 
   public static OAuthLinking.Listener notifications(
-      MessageService messages,
+      BukkitMessages messages,
       Consumer<Runnable> main,
       Function<UUID, Player> online,
       Consumer<Player> verify) {
@@ -228,14 +223,16 @@ public final class BukkitAccounts {
                 return;
               }
               player.sendMessage(
-                  messages.chatResult(
-                      result.locale(),
-                      result.outcome(),
-                      Map.of(
-                          "provider",
-                          result.provider().displayName(),
-                          "account",
-                          result.account())));
+                  messages
+                      .catalog()
+                      .chatResult(
+                          messages.locale(player),
+                          result.outcome(),
+                          Map.of(
+                              "provider",
+                              result.provider().displayName(),
+                              "account",
+                              result.account())));
               if (result.outcome() == OAuthLinking.Outcome.LINKED) {
                 verify.accept(player);
               }

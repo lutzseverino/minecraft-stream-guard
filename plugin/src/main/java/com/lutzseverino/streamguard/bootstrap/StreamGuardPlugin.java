@@ -21,6 +21,7 @@ import com.lutzseverino.streamguard.infrastructure.YamlPlayerAccessRepository;
 import com.lutzseverino.streamguard.infrastructure.YouTubeStreamVerificationProvider;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitAccounts;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitLiveFeedServer;
+import com.lutzseverino.streamguard.platform.bukkit.BukkitMessages;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitOnboardingFlow;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitSettingsReader;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitStreamVerificationRunner;
@@ -104,11 +105,12 @@ public final class StreamGuardPlugin extends JavaPlugin {
             clock,
             getLogger());
     var settings = runtime.settings;
-    MessageService messages =
-        new MessageService(
-            new File(getDataFolder(), "lang"),
-            settings.language().defaultLocale(),
-            settings.language().fallbackLocale());
+    BukkitMessages messages =
+        new BukkitMessages(
+            new MessageService(
+                new File(getDataFolder(), "lang"),
+                settings.language().defaultLocale(),
+                settings.language().fallbackLocale()));
     StreamProviderRegistry providerRegistry = verificationProvider(settings);
     StreamVerificationProvider verificationProvider =
         new CachingStreamVerificationProvider(
@@ -180,7 +182,7 @@ public final class StreamGuardPlugin extends JavaPlugin {
   }
 
   private BukkitAccounts wireAccounts(
-      MessageService messages,
+      BukkitMessages messages,
       StreamProviderRegistry registry,
       BukkitStreamVerificationRunner runner,
       LiveFeedService feed,

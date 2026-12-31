@@ -4,7 +4,6 @@ import com.lutzseverino.streamguard.application.StreamProviderRegistry;
 import com.lutzseverino.streamguard.application.StreamService;
 import com.lutzseverino.streamguard.domain.PlayerAccessRecord;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
-import com.lutzseverino.streamguard.i18n.MessageService;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -22,14 +21,14 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
   private final StreamProviderRegistry providerRegistry;
   private final BukkitOnboardingFlow onboardingFlow;
   private final BukkitStreamVerificationRunner verificationRunner;
-  private final MessageService messages;
+  private final BukkitMessages messages;
 
   public StreamCommand(
       StreamService streamService,
       StreamProviderRegistry providerRegistry,
       BukkitOnboardingFlow onboardingFlow,
       BukkitStreamVerificationRunner verificationRunner,
-      MessageService messages,
+      BukkitMessages messages,
       BukkitAccounts accounts) {
     this.accounts = accounts;
     this.streamService = streamService;
@@ -46,7 +45,7 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
       @NotNull String label,
       @NotNull String[] args) {
     if (!(sender instanceof Player player)) {
-      sender.sendMessage("Only players can use this command.");
+      messages.send(sender, "system.players-only", Map.of());
       return true;
     }
     if (args.length == 0 || "status".equalsIgnoreCase(args[0])) {
@@ -79,24 +78,25 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
     if ("link".equalsIgnoreCase(args[0]) && args.length >= 3) {
       StreamProviderId providerId = StreamProviderId.parse(args[1]).orElse(null);
       if (providerId == null || StreamProviderId.MANUAL.equals(providerId)) {
-        player.sendMessage(messages.renderLegacyDefault("stream.link.invalid-platform", Map.of()));
+        messages.send(player, "stream.link.invalid-platform", Map.of());
         return true;
       }
       if (!providerRegistry.linkable(providerId)) {
-        player.sendMessage(
-            messages.renderLegacyDefault(
-                "stream.link.unsupported-platform", Map.of("platform", providerId.displayName())));
+        messages.send(
+            player,
+            "stream.link.unsupported-platform",
+            Map.of("platform", providerId.displayName()));
         return true;
       }
       String linkReference = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
       PlayerAccessRecord accessRecord =
           streamService.link(player.getUniqueId(), player.getName(), providerId, linkReference);
-      player.sendMessage(
-          messages.renderLegacyDefault(
-              "stream.link.saved",
-              Map.of(
-                  "platform", accessRecord.streamLink().providerId().displayName(),
-                  "channel", accessRecord.streamLink().channel())));
+      messages.send(
+          player,
+          "stream.link.saved",
+          Map.of(
+              "platform", accessRecord.streamLink().providerId().displayName(),
+              "channel", accessRecord.streamLink().channel()));
       verificationRunner.verify(player);
       return true;
     }
@@ -115,7 +115,7 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
     if (accounts != null) {
       accounts.usage(player, false);
     } else {
-      player.sendMessage(messages.renderLegacyDefault("stream.usage", Map.of("label", label)));
+      messages.send(player, "stream.usage", Map.of("label", label));
     }
     return true;
   }
@@ -146,7 +146,7 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
       if (accounts != null) {
         accounts.empty(player);
       } else {
-        player.sendMessage(messages.renderLegacyDefault("stream.unlinked", Map.of()));
+        messages.send(player, "stream.unlinked", Map.of());
       }
       return;
     }
@@ -157,6 +157,6 @@ public final class StreamCommand implements CommandExecutor, TabCompleter {
         .verificationStatusOptional()
         .ifPresentOrElse(
             status -> verificationRunner.sendVerification(player, status),
-            () -> player.sendMessage(messages.renderLegacyDefault("stream.not-checked", Map.of())));
+            () -> messages.send(player, "stream.not-checked", Map.of()));
   }
 }

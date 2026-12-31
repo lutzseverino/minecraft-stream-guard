@@ -53,6 +53,10 @@ stream:
       none: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>No tienes una vinculación de directo en curso.</white>"
   verify:
     started: "<dark_gray>[<aqua>...</aqua>]</dark_gray> <white>Comprobando si tu directo vinculado está activo ahora.</white>"
+  state:
+    live: "en directo"
+    not-live: "sin directo"
+    unknown: "desconocido"
   locked:
     grace: "<white>Puedes jugar <aqua>{seconds} s</aqua> más mientras te preparas.</white>"
     interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Necesitas estar en directo para interactuar con el mundo.</white>"
@@ -71,7 +75,7 @@ stream:
       command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Para usar ese comando, empieza a emitir en directo y escribe <aqua>/stream verify</aqua>.</white>"
       kick: "<gold>StreamGuard</gold>\n<white>Necesitas estar en directo antes de entrar en este servidor.</white>"
   live: "<dark_gray>[<green>+</green>]</dark_gray> <white>Directo encontrado en <aqua>{platform}</aqua>. Ya puedes interactuar con el mundo.</white>"
-  not-live: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Tu cuenta está vinculada, pero aún no se ha encontrado un directo activo. Detalle: <gray>{detail}</gray> Empieza el directo y usa <aqua>/stream verify</aqua>, o espera a la siguiente comprobación.</white>"
+  not-live: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Tu cuenta está vinculada, pero aún no se ha encontrado un directo activo. Empieza el directo y usa <aqua>/stream verify</aqua>, o espera a la siguiente comprobación.</white>"
   not-checked: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Tu cuenta de directo está vinculada, pero aún no se ha hecho ninguna comprobación. Usa <aqua>/stream verify</aqua>.</white>"
   unlinked: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Todavía no hay una cuenta de directo vinculada. Usa <aqua>/stream setup</aqua> o <aqua>/stream link twitch|youtube canal</aqua>.</white>"
   verified: "<dark_gray>[<green>+</green>]</dark_gray> <white>Directo verificado en <aqua>{platform}</aqua>. Ya puedes jugar.</white>"
@@ -81,6 +85,7 @@ admin:
   usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Usa <aqua>/{label} status jugador</aqua>, <aqua>/{label} bypass grant jugador [duración] [motivo]</aqua>, <aqua>/{label} bypass remove jugador</aqua>, <aqua>/{label} verify jugador [motivo]</aqua>, o <aqua>/{label} reload</aqua>.</white>"
   status: "<dark_gray>[<green>+</green>]</dark_gray> <white>{player}: <aqua>{state}</aqua>.</white>"
   bypass:
+    permanent: "permanente"
     granted: "<dark_gray>[<green>+</green>]</dark_gray> <white>Un administrador te ha concedido una excepción. Ya puedes jugar sin emitir en directo.</white>"
     added: "<dark_gray>[<green>+</green>]</dark_gray> <white>Bypass concedido a <aqua>{player}</aqua>.</white>"
     removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Bypass retirado de <aqua>{player}</aqua>.</white>"
@@ -91,6 +96,7 @@ admin:
     removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Verificación de directo retirada a <aqua>{player}</aqua>.</white>"
 
 system:
+  players-only: "<white>Solo los jugadores pueden usar este comando.</white>"
   reloaded: "<dark_gray>[<green>+</green>]</dark_gray> <white>StreamGuard recargado.</white>"
   no-permission: "<dark_gray>[<red>-</red>]</dark_gray> <white>No tienes permiso.</white>"
 

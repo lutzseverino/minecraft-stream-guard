@@ -3,7 +3,6 @@ package com.lutzseverino.streamguard.platform.bukkit;
 import com.lutzseverino.streamguard.application.StreamService;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
 import com.lutzseverino.streamguard.domain.VerificationStatus;
-import com.lutzseverino.streamguard.i18n.MessageService;
 import java.util.Map;
 import java.util.UUID;
 import org.bukkit.entity.Player;
@@ -13,10 +12,10 @@ public final class BukkitStreamVerificationRunner {
 
   private final JavaPlugin plugin;
   private final StreamService streamService;
-  private final MessageService messages;
+  private final BukkitMessages messages;
 
   public BukkitStreamVerificationRunner(
-      JavaPlugin plugin, StreamService streamService, MessageService messages) {
+      JavaPlugin plugin, StreamService streamService, BukkitMessages messages) {
     this.plugin = plugin;
     this.streamService = streamService;
     this.messages = messages;
@@ -26,10 +25,10 @@ public final class BukkitStreamVerificationRunner {
     UUID playerId = player.getUniqueId();
     String playerName = player.getName();
     if (streamService.status(playerId, playerName).streamLinkOptional().isEmpty()) {
-      player.sendMessage(messages.renderLegacyDefault("stream.unlinked", Map.of()));
+      messages.send(player, "stream.unlinked", Map.of());
       return;
     }
-    player.sendMessage(messages.renderLegacyDefault("stream.verify.started", Map.of()));
+    messages.send(player, "stream.verify.started", Map.of());
     plugin
         .getServer()
         .getScheduler()
@@ -53,22 +52,21 @@ public final class BukkitStreamVerificationRunner {
 
   public void sendVerification(Player player, VerificationStatus status) {
     if (status.live()) {
-      player.sendMessage(
-          messages.renderLegacyDefault(
-              "stream.live",
-              Map.of(
-                  "platform",
-                  status
-                      .verifiedProviderId()
-                      .map(StreamProviderId::displayName)
-                      .orElse("Unknown"))));
+      messages.send(
+          player,
+          "stream.live",
+          Map.of(
+              "platform",
+              status
+                  .verifiedProviderId()
+                  .map(StreamProviderId::displayName)
+                  .orElseGet(() -> messages.template(player, "stream.state.unknown"))));
       return;
     }
-    player.sendMessage(
-        messages.renderLegacyDefault(
-            "stream.not-live",
-            Map.of(
-                "detail",
-                status.detail().isBlank() ? "No active stream was found." : status.detail())));
+    // Installed catalogs may still use {detail}. Provider diagnostics are not localized.
+    messages.send(
+        player,
+        "stream.not-live",
+        Map.of("detail", messages.template(player, "stream.state.not-live")));
   }
 }

@@ -7,11 +7,20 @@ grouped by their top-level configuration section.
 
 | Setting | Meaning |
 | --- | --- |
-| `default-locale` | Primary catalog, `es_ES` by default. |
+| `default-locale` | Catalog for the console and unsupported client languages, `es_ES` by default. |
 | `fallback-locale` | Catalog used when a message is missing, `en_US` by default. |
 
+StreamGuard reads the recipient's Minecraft language when sending a message.
+Client locales starting with `es` use `es_ES`, `ca` or `val` use `ca_ES`, and
+`en` uses `en_US`. All other clients use `language.default-locale`. When an
+administrator grants a bypass, the administrator and the player each receive
+the reply in their own language. The browser linking flow uses the language
+selected when the player requested the link.
+
 Message catalogs live under `plugins/StreamGuard/lang/` and accept MiniMessage
-formatting. Placeholder names such as `{player}` are owned by each message.
+formatting. The plugin preserves installed catalogs and fills missing keys
+from the same bundled language. To pick up revised wording, remove the old
+entries from the installed catalog and run `/streamguard reload`.
 
 ## `enforcement`
 
@@ -61,7 +70,7 @@ row count, filler, cancel item, and each provider button. Item definitions accep
 `material`, `name`, `lore`, `custom-model-data`, and `glow`; buttons also accept
 `enabled`, `slot`, and `input-hint`.
 
-The picker uses `language.default-locale` for the title, button names,
+The picker uses the player's language for the title, button names,
 descriptions and input hints. Each explicit `title`, `name`, `lore` or
 `input-hint` in `config.yml` takes precedence, including English text from
 older installations. Remove those fields to use the translations and keep
@@ -88,14 +97,6 @@ The provider picker sends a private link to a player confirmation page
 and ignores chat input settings.
 Invalid OAuth settings or enrollment disable new links while enforcement
 continues.
-
-Linking, unlinking and sharing use the client locale. Prefixes `es`, `ca` or
-`val`, and `en` select `es_ES`, `ca_ES` and `en_US` respectively. Other
-languages and ordinary messages use `language.default-locale`. The plugin
-preserves installed catalogs and fills missing keys from the same bundled
-language. Spanish, Catalan and English cover the full plugin. To pick up
-revised wording on an existing installation, remove the corresponding old
-entries from the installed catalog and run `/streamguard reload`.
 
 ## `web.live-feed`
 

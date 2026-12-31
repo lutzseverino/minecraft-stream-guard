@@ -53,6 +53,10 @@ stream:
       none: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>No tens cap vinculació en curs.</white>"
   verify:
     started: "<dark_gray>[<aqua>...</aqua>]</dark_gray> <white>Estem comprovant si el canal vinculat emet en directe.</white>"
+  state:
+    live: "en directe"
+    not-live: "sense directe"
+    unknown: "desconegut"
   locked:
     grace: "<white>Pots jugar <aqua>{seconds} s</aqua> més mentre et prepares.</white>"
     interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Has d'emetre en directe per interactuar amb el món.</white>"
@@ -71,7 +75,7 @@ stream:
       command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Per fer servir aquesta ordre, emet en directe i escriu <aqua>/stream verify</aqua>.</white>"
       kick: "<gold>StreamGuard</gold>\n<white>Has d'emetre en directe abans d'entrar en aquest servidor.</white>"
   live: "<dark_gray>[<green>+</green>]</dark_gray> <white>Hem trobat un directe a <aqua>{platform}</aqua>. Ja pots interactuar amb el món.</white>"
-  not-live: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>El teu compte està vinculat, però encara no hem trobat cap directe. Detall: <gray>{detail}</gray> Comença a emetre i escriu <aqua>/stream verify</aqua> o espera la propera comprovació.</white>"
+  not-live: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>El teu compte està vinculat, però encara no hem trobat cap directe. Comença a emetre i escriu <aqua>/stream verify</aqua> o espera la propera comprovació.</white>"
   not-checked: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>El teu compte està vinculat, però encara no hem comprovat si emets en directe. Escriu <aqua>/stream verify</aqua>.</white>"
   unlinked: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Encara no tens cap compte vinculat. Escriu <aqua>/stream setup</aqua> o <aqua>/stream link twitch|youtube canal</aqua>.</white>"
   verified: "<dark_gray>[<green>+</green>]</dark_gray> <white>Directe verificat a <aqua>{platform}</aqua>. Ja pots jugar.</white>"
@@ -81,6 +85,7 @@ admin:
   usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Fes servir <aqua>/{label} status jugador</aqua>, <aqua>/{label} bypass grant jugador [durada] [motiu]</aqua>, <aqua>/{label} bypass remove jugador</aqua>, <aqua>/{label} verify jugador [motiu]</aqua> o <aqua>/{label} reload</aqua>.</white>"
   status: "<dark_gray>[<green>+</green>]</dark_gray> <white>{player}: <aqua>{state}</aqua>.</white>"
   bypass:
+    permanent: "permanent"
     granted: "<dark_gray>[<green>+</green>]</dark_gray> <white>Un administrador t'ha concedit una excepció. Ja pots jugar sense emetre en directe.</white>"
     added: "<dark_gray>[<green>+</green>]</dark_gray> <white>Has concedit una excepció a <aqua>{player}</aqua>.</white>"
     removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Has retirat l'excepció de <aqua>{player}</aqua>.</white>"
@@ -91,6 +96,7 @@ admin:
     removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Has retirat la verificació del directe de <aqua>{player}</aqua>.</white>"
 
 system:
+  players-only: "<white>Només els jugadors poden fer servir aquesta ordre.</white>"
   reloaded: "<dark_gray>[<green>+</green>]</dark_gray> <white>S'ha tornat a carregar StreamGuard.</white>"
   no-permission: "<dark_gray>[<red>-</red>]</dark_gray> <white>No tens permís.</white>"
 

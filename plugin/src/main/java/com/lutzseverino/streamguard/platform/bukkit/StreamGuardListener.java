@@ -7,7 +7,6 @@ import com.lutzseverino.streamguard.config.StreamGuardSettings;
 import com.lutzseverino.streamguard.domain.AccessDecision;
 import com.lutzseverino.streamguard.domain.GateState;
 import com.lutzseverino.streamguard.domain.GuardedAction;
-import com.lutzseverino.streamguard.i18n.MessageService;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -55,14 +54,14 @@ public final class StreamGuardListener implements Listener {
   private final LongSupplier nanoTime;
   private final AccessService accessService;
   private final SessionRegistry sessionRegistry;
-  private final MessageService messages;
+  private final BukkitMessages messages;
   private final StreamGuardSettings settings;
   private final BiConsumer<Runnable, Long> schedule;
 
   public StreamGuardListener(
       AccessService accessService,
       SessionRegistry sessionRegistry,
-      MessageService messages,
+      BukkitMessages messages,
       StreamGuardSettings settings,
       BiConsumer<Runnable, Long> schedule) {
     this(accessService, sessionRegistry, messages, settings, schedule, System::nanoTime);
@@ -71,7 +70,7 @@ public final class StreamGuardListener implements Listener {
   public StreamGuardListener(
       AccessService accessService,
       SessionRegistry sessionRegistry,
-      MessageService messages,
+      BukkitMessages messages,
       StreamGuardSettings settings,
       BiConsumer<Runnable, Long> schedule,
       LongSupplier nanoTime) {
@@ -295,7 +294,7 @@ public final class StreamGuardListener implements Listener {
       }
       lastReminder.put(id, now);
     }
-    player.sendMessage(messages.renderLegacyDefault(messageKey(state, action), fields));
+    messages.send(player, messageKey(state, action), fields);
   }
 
   private boolean hasPermissionBypass(Player player) {
@@ -325,7 +324,7 @@ public final class StreamGuardListener implements Listener {
       return;
     }
     StreamGuardSettings.StateRules rules = stateRules(state);
-    String message = messages.renderLegacyDefault(messageKey(state, "join"), Map.of());
+    String message = messages.render(player, messageKey(state, "join"), Map.of());
     var remaining = entry.remainingGrace();
     long seconds = remaining.toSeconds() + (remaining.getNano() == 0 ? 0 : 1);
     if (rules.kickOnJoin()) {
@@ -334,8 +333,8 @@ public final class StreamGuardListener implements Listener {
     if (seconds > 0) {
       message +=
           " "
-              + messages.renderLegacyDefault(
-                  "stream.locked.grace", Map.of("seconds", Long.toString(seconds)));
+              + messages.render(
+                  player, "stream.locked.grace", Map.of("seconds", Long.toString(seconds)));
     }
     player.sendMessage(message);
     if (!rules.kickOnJoin()) {
@@ -349,7 +348,7 @@ public final class StreamGuardListener implements Listener {
           }
           GateState current = gateState(player);
           if (stateRules(current).kickOnJoin() && sameLogin.getAsBoolean()) {
-            player.kickPlayer(messages.renderLegacyDefault(messageKey(current, "kick"), Map.of()));
+            player.kickPlayer(messages.render(player, messageKey(current, "kick"), Map.of()));
           }
         },
         ticks);

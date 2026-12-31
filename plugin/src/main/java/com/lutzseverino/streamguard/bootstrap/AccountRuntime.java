@@ -11,12 +11,12 @@ import com.lutzseverino.streamguard.config.StreamGuardSettings;
 import com.lutzseverino.streamguard.config.StreamGuardSettings.OAuth;
 import com.lutzseverino.streamguard.domain.AccountId;
 import com.lutzseverino.streamguard.domain.StreamProviderId;
-import com.lutzseverino.streamguard.i18n.MessageService;
 import com.lutzseverino.streamguard.infrastructure.JsonVerifiedAccountStore;
 import com.lutzseverino.streamguard.infrastructure.OAuthHttpHandler;
 import com.lutzseverino.streamguard.infrastructure.OAuthProviders;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitAccounts;
 import com.lutzseverino.streamguard.platform.bukkit.BukkitLiveFeedServer;
+import com.lutzseverino.streamguard.platform.bukkit.BukkitMessages;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Map;
@@ -81,7 +81,7 @@ final class AccountRuntime {
       BukkitLiveFeedServer server,
       Clock clock,
       OAuthLinking.Listener listener,
-      MessageService messages,
+      BukkitMessages messages,
       StreamProviderRegistry registry) {
     this.server = server;
     OAuthHttpHandler handler = null;
@@ -99,7 +99,7 @@ final class AccountRuntime {
               listener,
               providers,
               settings.language().defaultLocale());
-      handler = new OAuthHttpHandler(settings.oauth(), linking, messages::page);
+      handler = new OAuthHttpHandler(settings.oauth(), linking, messages.catalog()::page);
     }
     if (!server.start(handler)) {
       handler = null;

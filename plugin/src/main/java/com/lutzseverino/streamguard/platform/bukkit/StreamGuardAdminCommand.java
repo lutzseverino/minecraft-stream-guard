@@ -5,7 +5,6 @@ import com.lutzseverino.streamguard.application.StreamService;
 import com.lutzseverino.streamguard.config.StreamGuardSettings;
 import com.lutzseverino.streamguard.domain.BypassGrant;
 import com.lutzseverino.streamguard.domain.PlayerAccessRecord;
-import com.lutzseverino.streamguard.i18n.MessageService;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -25,14 +24,14 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
   private final BukkitAccounts accounts;
   private final BypassService bypassService;
   private final StreamService streamService;
-  private final MessageService messages;
+  private final BukkitMessages messages;
   private final StreamGuardSettings settings;
   private final Runnable reloadAction;
 
   public StreamGuardAdminCommand(
       BypassService bypassService,
       StreamService streamService,
-      MessageService messages,
+      BukkitMessages messages,
       StreamGuardSettings settings,
       Runnable reloadAction,
       BukkitAccounts accounts) {
@@ -51,7 +50,7 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       @NotNull String label,
       @NotNull String[] args) {
     if (args.length == 0) {
-      sender.sendMessage(messages.renderLegacyDefault("admin.usage", Map.of("label", label)));
+      messages.send(sender, "admin.usage", Map.of("label", label));
       if (accounts != null && sender.hasPermission("streamguard.admin")) {
         accounts.usage(sender, true);
       }
@@ -69,7 +68,7 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
         return true;
       }
       reloadAction.run();
-      sender.sendMessage(messages.renderLegacyDefault("system.reloaded", Map.of()));
+      messages.send(sender, "system.reloaded", Map.of());
       return true;
     }
     if ("status".equalsIgnoreCase(args[0]) && args.length >= 2) {
@@ -82,11 +81,16 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       String state =
           accessRecord
               .verificationStatusOptional()
-              .map(status -> status.live() ? "live" : "not live")
+              .map(status -> status.live() ? "live" : "not-live")
               .orElse("unknown");
-      sender.sendMessage(
-          messages.renderLegacyDefault(
-              "admin.status", Map.of("player", displayName(target), "state", state)));
+      messages.send(
+          sender,
+          "admin.status",
+          Map.of(
+              "player",
+              displayName(target),
+              "state",
+              messages.template(sender, "stream.state." + state)));
       return true;
     }
     if ("verify".equalsIgnoreCase(args[0]) && args.length >= 2) {
@@ -95,9 +99,7 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       }
       OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
       streamService.manuallyVerify(target.getUniqueId(), target.getName(), reason(args, 2));
-      sender.sendMessage(
-          messages.renderLegacyDefault(
-              "admin.verify.added", Map.of("player", displayName(target))));
+      messages.send(sender, "admin.verify.added", Map.of("player", displayName(target)));
       return true;
     }
     if ("unverify".equalsIgnoreCase(args[0]) && args.length >= 2) {
@@ -106,16 +108,14 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
       }
       OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
       streamService.unverify(target.getUniqueId(), target.getName(), reason(args, 2));
-      sender.sendMessage(
-          messages.renderLegacyDefault(
-              "admin.verify.removed", Map.of("player", displayName(target))));
+      messages.send(sender, "admin.verify.removed", Map.of("player", displayName(target)));
       return true;
     }
     if ("bypass".equalsIgnoreCase(args[0]) && args.length >= 2) {
       handleBypass(sender, args);
       return true;
     }
-    sender.sendMessage(messages.renderLegacyDefault("admin.usage", Map.of("label", label)));
+    messages.send(sender, "admin.usage", Map.of("label", label));
     if (accounts != null && sender.hasPermission("streamguard.admin")) {
       accounts.usage(sender, true);
     }
@@ -160,9 +160,7 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
     if ("remove".equalsIgnoreCase(args[1]) && args.length >= 3) {
       OfflinePlayer target = sender.getServer().getOfflinePlayer(args[2]);
       bypassService.revoke(target.getUniqueId(), target.getName());
-      sender.sendMessage(
-          messages.renderLegacyDefault(
-              "admin.bypass.removed", Map.of("player", displayName(target))));
+      messages.send(sender, "admin.bypass.removed", Map.of("player", displayName(target)));
       return;
     }
     if ("grant".equalsIgnoreCase(args[1]) && args.length >= 3) {
@@ -175,15 +173,13 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
           Duration parsedDuration = parsed.get();
           if (!parsedDuration.isZero()) {
             if (!settings.bypass().allowTemporaryBypass()) {
-              sender.sendMessage(
-                  messages.renderLegacyDefault("admin.bypass.temporary-disabled", Map.of()));
+              messages.send(sender, "admin.bypass.temporary-disabled", Map.of());
               return;
             }
             int maxMinutes = settings.bypass().maxTemporaryBypassMinutes();
             if (maxMinutes > 0 && parsedDuration.toMinutes() > maxMinutes) {
-              sender.sendMessage(
-                  messages.renderLegacyDefault(
-                      "admin.bypass.too-long", Map.of("minutes", Integer.toString(maxMinutes))));
+              messages.send(
+                  sender, "admin.bypass.too-long", Map.of("minutes", Integer.toString(maxMinutes)));
               return;
             }
             duration = parsedDuration;
@@ -201,24 +197,26 @@ public final class StreamGuardAdminCommand implements CommandExecutor, TabComple
               reason(args, reasonStart));
       Player recipient = target.getPlayer();
       if (recipient != null) {
-        recipient.sendMessage(messages.renderLegacyDefault("admin.bypass.granted", Map.of()));
+        messages.send(recipient, "admin.bypass.granted", Map.of());
       }
-      sender.sendMessage(
-          messages.renderLegacyDefault(
-              "admin.bypass.added",
-              Map.of(
-                  "player",
-                  displayName(target),
-                  "duration",
-                  grant.temporary() ? grant.expiresAt().toString() : "permanent")));
+      messages.send(
+          sender,
+          "admin.bypass.added",
+          Map.of(
+              "player",
+              displayName(target),
+              "duration",
+              grant.temporary()
+                  ? grant.expiresAt().toString()
+                  : messages.template(sender, "admin.bypass.permanent")));
       return;
     }
-    sender.sendMessage(messages.renderLegacyDefault("admin.usage", Map.of("label", "streamguard")));
+    messages.send(sender, "admin.usage", Map.of("label", "streamguard"));
   }
 
   private boolean lacksPermission(CommandSender sender, String permission) {
     if (!sender.hasPermission(permission)) {
-      sender.sendMessage(messages.renderLegacyDefault("system.no-permission", Map.of()));
+      messages.send(sender, "system.no-permission", Map.of());
       return true;
     }
     return false;

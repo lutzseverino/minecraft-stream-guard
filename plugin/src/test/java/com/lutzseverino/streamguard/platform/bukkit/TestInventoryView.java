@@ -23,7 +23,7 @@ public final class TestInventoryView extends InventoryView {
 
   public static TestInventoryView picker(Player player, int slot) {
     var holder = new BukkitOnboardingFlow.ProviderPickerHolder();
-    holder.addProvider(slot, StreamProviderId.TWITCH, "channel");
+    holder.addProvider(slot, StreamProviderId.TWITCH);
     return new TestInventoryView(player, holder, InventoryType.CHEST);
   }
 

@@ -53,6 +53,10 @@ stream:
       none: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You do not have an active stream setup prompt.</white>"
   verify:
     started: "<dark_gray>[<aqua>...</aqua>]</dark_gray> <white>Checking whether your linked stream is live now.</white>"
+  state:
+    live: "live"
+    not-live: "not live"
+    unknown: "unknown"
   locked:
     grace: "<white>You can play for another <aqua>{seconds} s</aqua> while you get ready.</white>"
     interaction: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>You need to be live before interacting with the world.</white>"
@@ -71,7 +75,7 @@ stream:
       command: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>To use that command, go live and run <aqua>/stream verify</aqua>.</white>"
       kick: "<gold>StreamGuard</gold>\n<white>You need to be live before joining this server.</white>"
   live: "<dark_gray>[<green>+</green>]</dark_gray> <white>Live stream found on <aqua>{platform}</aqua>. You can interact with the world.</white>"
-  not-live: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Your account is linked, but no live stream was found yet. Detail: <gray>{detail}</gray> Start streaming, then run <aqua>/stream verify</aqua> or wait for the next check.</white>"
+  not-live: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Your account is linked, but no live stream was found yet. Start streaming, then run <aqua>/stream verify</aqua> or wait for the next check.</white>"
   not-checked: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Your stream account is linked, but no live check has run yet. Run <aqua>/stream verify</aqua>.</white>"
   unlinked: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>No stream account is linked yet. Run <aqua>/stream setup</aqua> or <aqua>/stream link twitch|youtube channel</aqua>.</white>"
   verified: "<dark_gray>[<green>+</green>]</dark_gray> <white>Stream verified on <aqua>{platform}</aqua>. You can play.</white>"
@@ -81,6 +85,7 @@ admin:
   usage: "<dark_gray>[<gold>!</gold>]</dark_gray> <white>Use <aqua>/{label} status player</aqua>, <aqua>/{label} bypass grant player [duration] [reason]</aqua>, <aqua>/{label} bypass remove player</aqua>, <aqua>/{label} verify player [reason]</aqua>, or <aqua>/{label} reload</aqua>.</white>"
   status: "<dark_gray>[<green>+</green>]</dark_gray> <white>{player}: <aqua>{state}</aqua>.</white>"
   bypass:
+    permanent: "permanent"
     granted: "<dark_gray>[<green>+</green>]</dark_gray> <white>An administrator granted you a bypass. You can now play without streaming.</white>"
     added: "<dark_gray>[<green>+</green>]</dark_gray> <white>Bypass granted to <aqua>{player}</aqua>.</white>"
     removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Bypass removed from <aqua>{player}</aqua>.</white>"
@@ -91,6 +96,7 @@ admin:
     removed: "<dark_gray>[<red>-</red>]</dark_gray> <white>Stream verification removed from <aqua>{player}</aqua>.</white>"
 
 system:
+  players-only: "<white>Only players can use this command.</white>"
   reloaded: "<dark_gray>[<green>+</green>]</dark_gray> <white>StreamGuard reloaded.</white>"
   no-permission: "<dark_gray>[<red>-</red>]</dark_gray> <white>You do not have permission.</white>"
 
