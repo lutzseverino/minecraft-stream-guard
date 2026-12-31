@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent;
 import com.lutzseverino.streamguard.application.AccessService;
 import com.lutzseverino.streamguard.application.BypassService;
 import com.lutzseverino.streamguard.application.InMemoryRepository;
@@ -66,13 +67,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Server;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerTakeLecternBookEvent;
 import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
@@ -81,6 +85,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @SuppressWarnings("deprecation")
@@ -154,6 +159,7 @@ class AccountRuntimeTest {
                     yield null;
                   }
                   case "closeInventory" -> null;
+                  case "getOpenInventory" -> openWindow;
                   case "getName" -> "owner";
                   case "isOnline", "hasPlayedBefore" -> true;
                   case "getServer" -> server;
@@ -171,6 +177,7 @@ class AccountRuntimeTest {
                 });
   }
 
+  private TestInventoryView openWindow;
   private String url;
   private boolean loggedIn = true;
   private Runnable duringExchange = () -> {};
@@ -404,6 +411,57 @@ class AccountRuntimeTest {
     var personalClick = TestInventoryView.personal(player).click(11);
     listener.onInventoryClick(personalClick);
     assertTrue(personalClick.isCancelled());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = GuardedAction.class,
+      names = {"CONTAINER_OPEN", "VILLAGER_TRADING", "INVENTORY_CLICK"})
+  void windowOpenedDuringGraceStopsMovingItemsAfterIt(GuardedAction guarded) {
+    Player player = player(owner);
+    sessions.playerJoined(owner);
+    var policy = new StreamGuardPolicy(EnumSet.of(guarded), Duration.ofMinutes(2));
+    var duringGrace = inventoryGuard(policy, Duration.ofMinutes(1));
+    var afterGrace = inventoryGuard(policy, Duration.ofMinutes(3));
+    boolean clicks = guarded == GuardedAction.INVENTORY_CLICK;
+
+    var chest = TestInventoryView.chest(player);
+    var merchant = TestInventoryView.merchant(player);
+    var personal = TestInventoryView.personal(player);
+    for (var window : List.of(chest, merchant, personal)) {
+      assertItemMoves(duringGrace, window, true);
+    }
+    assertItemMoves(afterGrace, chest, !clicks && guarded != GuardedAction.CONTAINER_OPEN);
+    assertItemMoves(afterGrace, merchant, !clicks && guarded != GuardedAction.VILLAGER_TRADING);
+    assertItemMoves(afterGrace, personal, !clicks);
+    assertItemMoves(afterGrace, TestInventoryView.picker(player, 11), true);
+  }
+
+  private StreamGuardListener inventoryGuard(StreamGuardPolicy policy, Duration sinceJoin) {
+    var service =
+        new AccessService(
+            runtime.access(players), sessions, policy, Clock.offset(clock, sinceJoin));
+    return new StreamGuardListener(service, sessions, messages, runtime.settings, null);
+  }
+
+  private void assertItemMoves(
+      StreamGuardListener guard, TestInventoryView window, boolean allowed) {
+    chat.clear();
+    var click = window.click(11);
+    guard.onInventoryClick(click);
+    var drag = window.drag();
+    guard.onInventoryDrag(drag);
+    openWindow = window;
+    var recipe =
+        new PlayerRecipeBookClickEvent(
+            window.getPlayer(), NamespacedKey.minecraft("iron_ingot"), false);
+    guard.onRecipeBookClick(recipe);
+    var book = new PlayerTakeLecternBookEvent(window.getPlayer(), null);
+    guard.onTakeLecternBook(book);
+    for (Cancellable move : List.of(click, drag, recipe, book)) {
+      assertEquals(allowed, !move.isCancelled(), move.getClass().getSimpleName());
+    }
+    assertEquals(allowed ? 0 : 4, chat.size());
   }
 
   @Test

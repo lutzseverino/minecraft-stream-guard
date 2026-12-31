@@ -29,8 +29,9 @@ and `not-live` sections each configure `kick-on-join`, `kick-delay-seconds`,
 - `buckets` and `fire`
 
 A value of `true` means the action is blocked when the player's gate state is
-enforced. Test inventory settings carefully: broad inventory blocking can also
-affect benign menus.
+enforced. `container-open` and `villager-trading` also block moving items in a
+window that was already open when access ended. Test inventory settings
+carefully: broad inventory blocking can also affect benign menus.
 
 ## `verification`
 

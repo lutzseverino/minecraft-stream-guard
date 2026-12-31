@@ -121,6 +121,19 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- Paper supplies Guava at runtime. Tests need it to construct Bukkit events. -->
+        <dependency>
+            <groupId>com.google.guava</groupId>
+            <artifactId>guava</artifactId>
+            <version>31.1-jre</version>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
     </dependencies>
 
     <build>
