@@ -1,7 +1,6 @@
 """Exercise the sandbox verifier's input contract using real local Git commits.
 
-Docker and the agent-layer download are external boundaries, replaced here by
-fixtures. The check-program fixture also substitutes container paths, identity
+Docker is replaced by a fixture. The check program uses substitute paths, identity
 and component tools. These tests do not establish real sandbox acceptance.
 """
 
@@ -47,10 +46,6 @@ class SandboxInputsTest(unittest.TestCase):
         self.stub("curl", '''#!/usr/bin/env bash
 set -eu
 printf 'download\\n' >> "$TEST_DOWNLOADS"
-while [[ $# -gt 0 ]]; do
-  if [[ $1 == -o ]]; then printf 'agent-layer fixture\\n' > "$2"; exit 0; fi
-  shift
-done
 exit 2
 ''')
         self.stub("docker", '''#!/usr/bin/env bash
@@ -89,6 +84,8 @@ esac
             path = self.source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
+            if content.startswith("#!"):
+                path.chmod(0o755)
         self.git("add", ".")
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                  "commit", "--allow-empty", "-qm", "fixture")
@@ -103,6 +100,8 @@ esac
         result = self.verify({".scriptorium/Dockerfile": "FROM canonical-only\n"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("FROM canonical-only\n", self.builds.read_text())
+        self.assertIn("USER agent\n", self.builds.read_text())
+        self.assertFalse(self.downloads.exists())
 
     def test_missing_input_fails_before_download_or_build(self):
         result = self.verify({})
@@ -127,7 +126,7 @@ esac
         self.assertIn("FROM canonical-preferred\n", self.builds.read_text())
         self.assertNotIn("legacy-ignored", self.builds.read_text())
 
-    def test_check_program_supports_revisions_before_and_after_caller_tests(self):
+    def container_inputs(self):
         # Execute the complete container program with fixture tools and paths.
         runner = self.root / "run-container.py"
         runner.write_text('''import os
@@ -140,7 +139,7 @@ home.mkdir(parents=True)
 program = sys.stdin.read().replace("/home/agent", str(home))
 program = program.replace("/var/tmp/streamguard-checks", os.environ["TEST_CONTAINER_TMP"])
 raise SystemExit(subprocess.run(["bash", "-s", "--", os.environ["TEST_HEAD"],
-                                 "sha256:fixture", "agent-layer-fixture"],
+                                 "sha256:fixture"],
                                 input=program, text=True).returncode)
 ''')
         self.env["TEST_CONTAINER_RUNNER"] = str(runner)
@@ -152,22 +151,17 @@ case "$1" in
   *) echo 'uid=1000(agent) gid=1000(agent)' ;;
 esac
 ''')
-        for tool in ("node", "java", "npm", "pnpm"):
+        for tool in ("java", "npm", "pnpm"):
             self.stub(tool, "#!/usr/bin/env bash\nexit 0\n")
-        inputs = {
+        return {
             ".factory/Dockerfile": "FROM legacy-only\n",
             "plugin/mvnw": "#!/usr/bin/env bash\nexit 0\n",
             ".github/scripts/test-release-notes.py": "pass\n",
-            ".repo-standards/runtime/node_modules/.bin/repo-standards":
-                "#!/usr/bin/env bash\nexit 0\n",
             "site/package.json": "{}\n",
         }
-        for name, content in inputs.items():
-            path = self.source / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content)
-            if content.startswith("#!"):
-                path.chmod(0o755)
+
+    def test_check_program_supports_revisions_before_and_after_caller_tests(self):
+        inputs = self.container_inputs()
         for has_caller_tests in (False, True):
             with self.subTest(has_caller_tests=has_caller_tests):
                 if has_caller_tests:
@@ -178,6 +172,20 @@ esac
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("overall: 0", result.stdout)
                 self.assertEqual("caller-tests-executed" in result.stdout, has_caller_tests)
+
+    def test_installed_documentation_check_controls_result(self):
+        inputs = self.container_inputs()
+        inputs[".scriptorium/Dockerfile"] = "FROM canonical\n"
+        inputs[".repo-standards.json"] = "{}\n"
+        for status in (0, 1):
+            with self.subTest(status=status):
+                inputs["operations/repo-canon.mjs"] = (
+                    "if (process.argv[2] !== 'check') process.exit(2);\n"
+                    f"process.exit({status});\n"
+                )
+                result = self.verify(inputs)
+                self.assertIn(f"standards: exit {status}", result.stdout)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

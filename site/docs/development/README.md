@@ -25,7 +25,7 @@ Required pull request checks are declared in the root `.github/required-checks.j
 
 `.oxlintrc.json` enables oxlint's `correctness` category, the typed TypeScript rules, the React hooks rules and the react-refresh export rule. oxlint does not organize imports or lint CSS and JSON; Prettier formats CSS and JSON. `react/set-state-in-effect` is off, because the wall's effect that closes a stream when it goes off air calls `setState`.
 
-`.prettierignore` and the `ignorePatterns` in `.oxlintrc.json` exclude Repo Canon-owned files and generated registry output. Prettier also leaves Markdown, YAML and workflows unformatted.
+`.prettierignore` and the `ignorePatterns` in `.oxlintrc.json` exclude generated registry output. Repo Canon is installed at the repository root, outside the site checks. Prettier also leaves Markdown, YAML and workflows unformatted.
 
 dependency-cruiser 18 reads TypeScript through the compiler API, which TypeScript 7 does not ship, so `pnpm-workspace.yaml` gives it a private TypeScript 6 to parse with. The App itself compiles with TypeScript 7.
 

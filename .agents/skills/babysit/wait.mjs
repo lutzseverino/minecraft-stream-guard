@@ -8,7 +8,6 @@
 //   0  checks settled and the reviewer reviewed the head, or none is configured
 //   1  usage or platform error
 //   2  one or more checks failed, including a workflow whose latest run failed
-//      with no check from that run or attempt
 //   3  checks settled and the configured reviewer is unavailable
 //   4  checks settled and the configured reviewer did not review this head
 //   5  still waiting at the invocation limit; run it again
@@ -17,11 +16,10 @@
 //
 // Checks settled means every declared required name has positive success and
 // no observed check or workflow attempt remains unfinished or failed.
-// A workflow whose latest run failed with no check from that run or attempt
-// counts as a failed check.
+// A failed workflow counts as a failed check when no member reports the failure.
 //
 // Usage: node wait.mjs <number> [--repo <owner/name>] [--limit <seconds>]
-//        [--interval <seconds>]
+//        [--interval <seconds>] [--updated-from <base>:<head>:<new base>]
 //
 // The default polling limit is 540 seconds. Each platform request has a
 // 45-second timeout; paginated reads retain their request bounds.
@@ -32,8 +30,8 @@ import {
   connectionFor,
   executedAsScript,
   pages,
-  checkRollup,
-  workflowRuns,
+  currentHeadCheckEvidence,
+  pullDestination,
   reviewComments,
   pushTime,
   conversationComments,
@@ -44,8 +42,9 @@ import {
   InvalidTrustedReviewConfiguration,
   trustedReviewConfiguration,
 } from "./trusted-review-config.mjs";
-import { reviewsSection, reviewTemplate } from "./review-outcome.mjs";
+import { reviewTemplate } from "./review-outcome.mjs";
 import { skipsExternalReview } from "./review-policy.mjs";
+import { unchangedUpdate } from "./branch-update.mjs";
 import {
   reviewRequestedAt,
   reviewerState,
@@ -53,10 +52,7 @@ import {
 } from "./reviewer.mjs";
 export { reviewRequestedAt } from "./reviewer.mjs";
 
-import {
-  validationCheckStates,
-  failedConclusions,
-} from "./required-checks.mjs";
+import { currentHeadValidation, readEvidence } from "./required-checks.mjs";
 export { checkStates } from "./required-checks.mjs";
 
 const settledCodes = {
@@ -69,20 +65,10 @@ const settledCodes = {
   "not reviewing": 4,
 };
 
-// A job or attempt link and its run link share this Actions run URL.
-const workflowRunLink = (link) =>
-  /^(.*\/actions\/runs\/\d+)(?:[/?#]|$)/.exec(link ?? "")?.[1];
+export const settledReviewer = (state) => Object.hasOwn(settledCodes, state);
 
-// Decides the outcome from one look at the pull request. `checks` holds
-// `{ name, state: "pass" | "fail" | "pending", link, workflowName?,
-//    checkRunStartedAt? }`, with the check run's start in `checkRunStartedAt`;
-// `runs` holds the head's GitHub Actions workflow runs as
-// `{ workflow_id, name, status, conclusion, run_started_at, html_url }`, with
-// the latest attempt's start in `run_started_at`. Check links identify their
-// workflow through its runs; a workflow name also identifies it when unique.
-// A check settles that workflow's latest run only if it started at or after
-// the run's latest attempt. A workflow whose latest run failed with no check
-// from that run or attempt joins the failed checks under its name and run link;
+// Decides review and timing from one look at the pull request. The check
+// verdict already accounts for the head's required names and workflow attempts.
 // `requestedAt` is the effective review request time; `evidenceRequestedAt`
 // retains the opening/explicit-request cutoff for completion and unavailability.
 // `pushedAt` is the head's push
@@ -96,8 +82,8 @@ export const decide = ({
   policy,
   author,
   head,
-  checks,
-  runs = [],
+  reviewHead = head,
+  validation,
   requestedAt,
   evidenceRequestedAt = requestedAt,
   pushedAt,
@@ -107,7 +93,7 @@ export const decide = ({
   startedAt,
   limitMs,
 }) => {
-  const state = reviewerState(reviewer, {
+  const reviewContext = {
     policy,
     author,
     head,
@@ -117,62 +103,27 @@ export const decide = ({
     comments,
     reviews,
     now,
-  });
+  };
+  // Only completed review carries forward. An old absence, timeout or request
+  // never becomes a review of the replacement head.
+  const carried =
+    reviewHead !== head &&
+    reviewerState(reviewer, {
+      ...reviewContext,
+      head: reviewHead,
+    }) === "reviewed";
+  const state = carried ? "reviewed" : reviewerState(reviewer, reviewContext);
   const review = state
     ? { reviewer: state, reviewerPhrase: reviewerPhrase(reviewer, state) }
     : {};
-  const latestRuns = new Map();
-  const workflowsByLink = new Map();
-  const workflowsByName = new Map();
-  for (const run of runs) {
-    const known = latestRuns.get(run.workflow_id);
-    if (!known || run.run_started_at > known.run_started_at) {
-      latestRuns.set(run.workflow_id, run);
-    }
-    const link = workflowRunLink(run.html_url);
-    if (link) workflowsByLink.set(link, run.workflow_id);
-    const ids = workflowsByName.get(run.name) ?? new Set();
-    ids.add(run.workflow_id);
-    workflowsByName.set(run.name, ids);
-  }
-  const checkedWorkflows = new Set();
-  for (const check of checks) {
-    if (!check.workflowName) continue;
-    const linkedId = workflowsByLink.get(workflowRunLink(check.link));
-    const namedIds = workflowsByName.get(check.workflowName);
-    const workflowId =
-      linkedId ?? (namedIds?.size === 1 ? [...namedIds][0] : undefined);
-    const run = latestRuns.get(workflowId);
-    if (
-      run &&
-      Date.parse(check.checkRunStartedAt) >= Date.parse(run.run_started_at)
-    ) {
-      checkedWorkflows.add(workflowId);
-    }
-  }
-  const failingRuns = [...latestRuns.values()]
-    .filter(
-      (run) =>
-        !checkedWorkflows.has(run.workflow_id) &&
-        run.status === "completed" &&
-        failedConclusions.has(run.conclusion?.toUpperCase()),
-    )
-    .map((run) => ({ name: run.name, state: "fail", link: run.html_url }));
-  const failing = [
-    ...checks.filter((check) => check.state === "fail"),
-    ...failingRuns,
-  ];
-  const checksPending =
-    (checks.length === 0 && failingRuns.length === 0) ||
-    checks.some((check) => check.state === "pending") ||
-    runs.some((run) => run.status !== "completed");
+  const { failing, checksPending } = validation;
   if (failing.length > 0) {
     return { code: 2, ...review, failing };
   }
   if (!checksPending && !state) {
     return { code: 0, failing };
   }
-  if (!checksPending && state in settledCodes) {
+  if (!checksPending && settledReviewer(state)) {
     return { code: settledCodes[state], ...review, failing };
   }
   if (now - startedAt >= limitMs) {
@@ -189,7 +140,7 @@ export const report = (outcome, head) => {
   if (outcome.code === 5) {
     const pending = [
       outcome.checksPending && "checks",
-      outcome.reviewer && !(outcome.reviewer in settledCodes) && "reviewer",
+      outcome.reviewer && !settledReviewer(outcome.reviewer) && "reviewer",
     ].filter(Boolean);
     const waiting = `still waiting on ${pending.join(" and ")}; run again`;
     line = count === 0 ? waiting : `${failed}, ${waiting}`;
@@ -203,7 +154,7 @@ export const report = (outcome, head) => {
     ...(outcome.code === 6
       ? [
           "",
-          `Post this pull request review, as ${reviewsSection} describes, after replacing every placeholder:`,
+          `Post this pull request review after replacing every placeholder:`,
           "",
           ...reviewTemplate(head),
         ]
@@ -217,16 +168,20 @@ const parseArguments = (argv) => {
   const options = { limit: 540, interval: 30 };
   const positional = [];
   for (let index = 0; index < argv.length; index += 1) {
-    const flag = /^--(repo|limit|interval)$/.exec(argv[index])?.[1];
+    const flag = /^--(repo|limit|interval|updated-from)$/.exec(
+      argv[index],
+    )?.[1];
     if (!flag) {
       positional.push(argv[index]);
       continue;
     }
     const value = argv[(index += 1)];
     if (value === undefined) throw new UsageError(`--${flag} needs a value`);
-    options[flag] = flag === "repo" ? value : Number(value);
+    options[flag] = ["repo", "updated-from"].includes(flag)
+      ? value
+      : Number(value);
     if (
-      flag !== "repo" &&
+      !["repo", "updated-from"].includes(flag) &&
       (!(options[flag] > 0) || !Number.isFinite(options[flag] * 1000))
     ) {
       throw new UsageError(
@@ -236,7 +191,7 @@ const parseArguments = (argv) => {
   }
   if (positional.length !== 1 || !/^[1-9]\d*$/.test(positional[0])) {
     throw new UsageError(
-      "usage: wait.mjs <number> [--repo <owner/name>] [--limit <seconds>] [--interval <seconds>]",
+      "usage: wait.mjs <number> [--repo <owner/name>] [--limit <seconds>] [--interval <seconds>] [--updated-from <base>:<head>:<new base>]",
     );
   }
   return { number: positional[0], ...options };
@@ -254,13 +209,20 @@ const pause = async (durationMs) => {
   }
 };
 
-const look = async (
+export const observeWait = async (
   number,
   pushTimes,
   reviewer,
   policy,
   requiredChecks,
   connection,
+  updatedFrom,
+  resultAccount,
+  {
+    verifyUpdate = unchangedUpdate,
+    serial = false,
+    carriedFrom = undefined,
+  } = {},
 ) => {
   const path = `/repos/${connection.repository.path}`;
   if (reviewer && !connection.pullRequests.capabilities.reviewCommits)
@@ -268,26 +230,42 @@ const look = async (
       "Review commits are unavailable; cannot establish latest-head review.",
     );
   const pull = await connection.pullRequests.pullRequest(Number(number));
-  const [rollup, comments, reviews, reviewCommentPages, runs, push, readyAt] =
-    await Promise.all([
-      checkRollup(connection, pull.headCommit),
+  const reviewHead =
+    updatedFrom === undefined
+      ? (carriedFrom ?? pull.headCommit)
+      : await verifyUpdate(
+          updatedFrom,
+          await pullDestination(connection, pull),
+        );
+  const reads = /** @type {const} */ ([
+    async () =>
+      currentHeadValidation(
+        await currentHeadCheckEvidence(connection, pull.headCommit),
+        requiredChecks,
+        resultAccount,
+        { serial },
+      ),
+    async () =>
       reviewer
         ? pages(connection, `${path}/issues/${number}/comments?per_page=100`)
         : [],
+    async () =>
       reviewer ? connection.pullRequests.reviews(Number(number)) : [],
+    async () =>
       reviewer
         ? pages(connection, `${path}/pulls/${number}/comments?per_page=100`)
         : [],
-      pages(
-        connection,
-        `${path}/actions/runs?head_sha=${pull.headCommit}&per_page=100`,
-      ),
-      pushTimes.get(pull.headCommit) ?? pushTime(pull, connection),
+    async () =>
+      pushTimes.get(pull.headCommit) ??
+      pushTime(pull, connection, { stopOnRefusal: serial }),
+    async () =>
       reviewer?.request.onOpen &&
       !skipsExternalReview(policy, pull.author?.login)
         ? readyForReviewTime(connection, number)
         : null,
-    ]);
+  ]);
+  const [validation, comments, reviews, reviewCommentPages, push, readyAt] =
+    await readEvidence(reads, serial);
   const commentsByReview = new Map();
   for (const comment of reviewComments(reviewCommentPages)) {
     const group = commentsByReview.get(comment.pull_request_review_id) ?? [];
@@ -298,18 +276,20 @@ const look = async (
   if (push.pushRecorded) pushTimes.set(pull.headCommit, push);
   return {
     head: pull.headCommit,
-    checks: validationCheckStates(rollup, requiredChecks, workflowRuns(runs)),
-    runs: workflowRuns(runs),
+    reviewHead,
+    validation,
     reviewer,
     policy,
     author: pull.author?.login,
-    reviews: reviews.map((review) => ({
-      user: review.author,
-      commit_id: review.commit,
-      state: review.state,
-      body: review.body,
-      comments: commentsByReview.get(review.id) ?? [],
-    })),
+    reviews: reviews
+      .filter((review) => !serial || review.state !== "DISMISSED")
+      .map((review) => ({
+        user: review.author,
+        commit_id: review.commit,
+        state: review.state,
+        body: review.body,
+        comments: commentsByReview.get(review.id) ?? [],
+      })),
     // Ready adjusts bounds and head freshness, while the original request
     // cutoff keeps already-recognized completion and unavailability valid.
     evidenceRequestedAt: reviewRequestedAt(
@@ -331,48 +311,63 @@ const look = async (
 
 export const main = async (argv = process.argv.slice(2), connection) => {
   const startedAt = Date.now();
-  let options;
-  let reviewer;
-  let policy;
-  let evidence;
-  let requiredChecks;
+  let configuration;
   try {
-    options = parseArguments(argv);
-    connection ??= connectionFor(options.repo);
-    ({ reviewer, policy, evidence, requiredChecks } =
-      await trustedReviewConfiguration(connection, { requiredChecks: true }));
-  } catch (error) {
-    process.stderr.write(`${error.message}\n`);
-    return error instanceof InvalidTrustedReviewConfiguration ? 7 : 1;
-  }
-  const limitMs = options.limit * 1000;
-  const pushTimes = new Map();
-  for (;;) {
-    let state;
-    try {
-      state = await look(
+    const options = parseArguments(argv);
+    connection ??= connectionFor(options["repo"]);
+    const limitMs = options.limit * 1000;
+    const remaining = () => limitMs - (Date.now() - startedAt);
+    // Both pending checks and unavailable reads get a final poll at the limit.
+    const poll = async (read) => {
+      for (;;) {
+        try {
+          const result = await read();
+          if (result !== null) return result;
+        } catch (error) {
+          if (error.reason !== "unavailable" || remaining() <= 0) throw error;
+        }
+        await pause(Math.min(options.interval * 1000, remaining()));
+      }
+    };
+
+    // Retry each configuration read at its pinned revision. Once configured,
+    // retry whole observations so a changed head gets fresh evidence.
+    const source = {
+      repository: connection.repository,
+      access: {
+        request: (request) => poll(() => connection.access.request(request)),
+      },
+    };
+    configuration = await trustedReviewConfiguration(source, {
+      requiredChecks: true,
+    });
+    const { reviewer, policy, evidence, requiredChecks, resultAccount } =
+      configuration;
+    const pushTimes = new Map();
+    return await poll(async () => {
+      const state = await observeWait(
         options.number,
         pushTimes,
         reviewer,
         policy,
         requiredChecks,
         connection,
+        options["updated-from"],
+        resultAccount,
       );
-    } catch (error) {
-      process.stderr.write(
-        `wait.mjs: ${error.message}; required checks: ${requiredChecks.join(", ")}; ${evidence}\n`,
-      );
-      return 1;
-    }
-    const outcome = decide({ ...state, now: Date.now(), startedAt, limitMs });
-    if (outcome.code !== null) {
+      const outcome = decide({ ...state, now: Date.now(), startedAt, limitMs });
+      if (outcome.code === null) return null;
       const lines = report(outcome, state.head);
       lines[0] += `; ${evidence}`;
       process.stdout.write(`${lines.join("\n")}\n`);
       return outcome.code;
-    }
-    const remaining = startedAt + limitMs - Date.now();
-    await pause(Math.max(0, Math.min(options.interval * 1000, remaining)));
+    });
+  } catch (error) {
+    const message = configuration
+      ? `wait.mjs: ${error.message}; required checks: ${configuration.requiredChecks.join(", ")}; ${configuration.evidence}`
+      : error.message;
+    process.stderr.write(`${message}\n`);
+    return error instanceof InvalidTrustedReviewConfiguration ? 7 : 1;
   }
 };
 

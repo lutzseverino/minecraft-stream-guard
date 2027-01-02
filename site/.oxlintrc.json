@@ -7,18 +7,7 @@
   "rules": {
     "react/set-state-in-effect": "off"
   },
-  "ignorePatterns": [
-    ".agents/**",
-    ".claude/**",
-    ".github/scripts/validate*.mjs",
-    ".repo-standards/**",
-    "operations/**",
-    "scripts/validate*.mjs",
-    "vendor/**",
-    "dist/**",
-    "src/components/ui/**",
-    "src/hooks/**"
-  ],
+  "ignorePatterns": ["dist/**", "src/components/ui/**", "src/hooks/**"],
   "overrides": [
     {
       "files": ["src/**/*.{ts,tsx}"],

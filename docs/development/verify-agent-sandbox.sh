@@ -9,11 +9,10 @@ esac
 scratch=$(mktemp -d "${TMPDIR:-/var/tmp}/minecraft-stream-guard-sandbox.XXXXXX")
 export TMPDIR="$scratch"
 image="minecraft-stream-guard-sandbox:${head_sha}"
-toolchain="${image}-toolchain"
 container="minecraft-stream-guard-check-${head_sha:0:12}-$$"
 cleanup() {
   docker rm -f "$container" >/dev/null 2>&1 || true
-  docker image rm "$image" "$toolchain" >/dev/null 2>&1 || true
+  docker image rm "$image" >/dev/null 2>&1 || true
   rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -35,25 +34,27 @@ if [[ ! -f "$dockerfile" ]]; then
   exit 2
 fi
 
-# Use the published factory's real agent layer, pinned to its immutable release
-# commit. Neither Docker build receives the checkout as a build context.
-layer_revision=008d3594c249e74b4fa8b21488b6bb124c602228
-curl -fsSL "https://raw.githubusercontent.com/lutzseverino/scriptorium/${layer_revision}/src/agent-layer.Dockerfile" \
-  -o "$scratch/agent-layer.Dockerfile"
-docker build --tag "$toolchain" - < "$dockerfile"
-docker build --tag "$image" --build-arg "TOOLCHAIN_IMAGE=$toolchain" \
-  --build-arg "AGENT_UID=$(id -u)" --build-arg "AGENT_GID=$(id -g)" \
-  - < "$scratch/agent-layer.Dockerfile"
+# Add only what the verifier needs to run the checkout as an unprivileged user.
+# No host files enter the build context.
+{
+  cat "$dockerfile"
+  cat <<'SANDBOX'
+
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* && useradd --create-home agent
+USER agent
+WORKDIR /home/agent
+SANDBOX
+} | docker build --tag "$image" -
 image_digest=$(docker image inspect --format '{{.Id}}' "$image")
 test "$(docker image inspect --format '{{.Config.User}}' "$image")" = agent
 
 # Clone inside the image, so checks run on a fresh Linux-owned tree, not a
 # privileged host-mounted checkout. No provider credentials enter the container.
-docker run -i --cpus 4 --name "$container" --entrypoint bash "$image" -s -- "$head_sha" "$image_digest" "$layer_revision" <<'CHECKS'
+docker run -i --cpus 4 --name "$container" --entrypoint bash "$image" -s -- "$head_sha" "$image_digest" <<'CHECKS'
 set -uo pipefail
 head_sha=$1
 image_digest=$2
-layer_revision=$3
 test "$(id -u)" -ne 0 && test "$(id -un)" = agent || exit 2
 printf 'identity: '; id
 printf 'HOME: %s\n' "$HOME"
@@ -86,10 +87,11 @@ check plugin-verify plugin ./mvnw --batch-mode --no-transfer-progress verify
 check plugin-release-notes . python3 .github/scripts/test-release-notes.py
 check site-install site pnpm install --frozen-lockfile
 check site-validate site pnpm validate
-check standards-runtime . npm ci --ignore-scripts --prefix .repo-standards/runtime
-check standards . .repo-standards/runtime/node_modules/.bin/repo-standards check --json
+if [[ -f .repo-standards.json || -f operations/repo-canon.mjs ]]; then
+  check standards . node operations/repo-canon.mjs check
+fi
 check clean-tree . git diff --exit-code
-printf '\nBEGIN STREAMGUARD SANDBOX RESULT\nhead: %s\nimage: %s\nagent-layer: %s\n' "$head_sha" "$image_digest" "$layer_revision"
+printf '\nBEGIN STREAMGUARD SANDBOX RESULT\nhead: %s\nimage: %s\n' "$head_sha" "$image_digest"
 printf 'identity: '; id
 for ((i=0; i<${#names[@]}; i++)); do
   printf '%s: exit %s\n' "${names[$i]}" "${outcomes[$i]}"

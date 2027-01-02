@@ -23,4 +23,4 @@ CI and plugin release workflows are project-owned. Reserve the root
 [plugin release pull requests](../usage/reference/versioning.md).
 Only the marketplace job uses the `release` environment for its tokens.
 Keep that environment free of required reviewers and wait timers.
-The root factory image supplies both component toolchains.
+Keep both component toolchains available in the standalone sandbox image.

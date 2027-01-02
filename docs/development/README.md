@@ -38,20 +38,16 @@ and 26. Maven caches use `plugin/pom.xml`; site caches use
 `site/pnpm-lock.yaml`. Component commands run in their respective directories.
 No deployment is performed by these checks.
 
-Restore the delivery runtime with
-`npm ci --ignore-scripts --prefix .repo-standards/runtime` and run
-`.repo-standards/runtime/node_modules/.bin/repo-standards check --json` for
-installed standards checks.
+Run `node operations/repo-canon.mjs check` from the repository root to check
+documentation links and indexes. It uses Git and the installed Repo Canon files
+listed in `.repo-standards.json`.
 
-The root toolchain Dockerfile provides Node.js 24, pnpm 11.28.9, JDK 21,
-Python 3 and Maven-wrapper prerequisites system-wide. Its canonical path is
-`.scriptorium/Dockerfile`; pre-update revisions use `.factory/Dockerfile`.
-It builds without a repository context; the factory adds its agent layer and
-unprivileged user. Project dependencies install in each fresh checkout. The
-verifier prefers the canonical path and fails before downloading or building
-if neither input exists. The supported
-Repo Canon update installs canonical `.scriptorium/config.json` and migrates the
-Dockerfile; the compatibility caller does not migrate either input.
+The standalone sandbox uses `.scriptorium/Dockerfile` for both toolchains.
+On pull requests that change the Dockerfile or its build workflow, the
+`Sandbox image` job runs `docker build - < .scriptorium/Dockerfile` from the
+repository root without sending the checkout as a build context.
+For older revisions the verifier falls back to `.factory/Dockerfile`. It
+stops before building if neither exists.
 
 To verify the combined sandbox on a Mac with Docker and Git, run:
 
@@ -60,19 +56,18 @@ bash docs/development/verify-agent-sandbox.sh <full-commit-sha>
 ```
 
 The script uses `TMPDIR` for scratch when set (otherwise `/var/tmp`), and fetches
-that exact revision into a fresh directory. It builds the
-contextless toolchain and the pinned factory agent layer, then clones the
-revision inside the resulting image as `agent`. It runs every canonical plugin
-and site check, plus installed standards checks, and prints the head, image
+that exact revision into a fresh directory. It adds Git and an unprivileged
+`agent` user to the toolchain build without sending the checkout to Docker.
+Inside the image, `agent` checks out the same revision, installs dependencies
+and runs the plugin and site checks. It also runs the sandbox tests and Repo
+Canon documentation check on revisions that include them. It prints the head, image
 identity, user, tool versions, working directories and exit outcomes. It removes
-its temporary checkout, container and image tags on exit. Keep the result on
-the pull request; source checks do not establish live factory delivery.
-When checking a revision that predates the caller tests, it runs that revision's
-existing check list without requiring the newer test file.
+its temporary checkout, container and image tag on exit. Keep the result on
+the pull request.
 
 ## Documents
 
 - [Plugin architecture](architecture.md): plugin dependency direction and composition.
-- [Verified accounts](verified-accounts.md) covers ledger operations, eligibility and storage.
-- [Sandbox verification](verify-agent-sandbox.sh): build both image layers and validate a fresh checkout as the unprivileged agent.
+- [Verified accounts](verified-accounts.md): Ledger operations, eligibility and storage.
+- [Sandbox verification](verify-agent-sandbox.sh): Build the image and validate a fresh checkout as the unprivileged agent.
 - [Documentation Templates](templates/README.md): documentation templates.

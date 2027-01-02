@@ -4,10 +4,24 @@ import { interpretMarkdown } from "../operations/lib/rendered-markdown.mjs";
 
 export const bodyResultFormat = "repo-canon/issue-contract-state/v2";
 export const cutoffFormat = "repo-canon/issue-contract-cutoff/v1";
+export const attestationMarker = "repo-canon:triage-attestation";
 export const attestationFormat = "repo-canon/triage-attestation/v1";
 export const digest = (value) =>
   `sha256:${createHash("sha256").update(value).digest("hex")}`;
 export const same = isDeepStrictEqual;
+
+// Configuration identifies an account; preserve platform spelling in evidence.
+export function isFactoryTriageAuthor(login, triageResult) {
+  const author = triageResult?.author;
+  const fold = (value) =>
+    value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return (
+    typeof login === "string" &&
+    typeof author === "string" &&
+    author.length > 0 &&
+    fold(login) === fold(author)
+  );
+}
 
 // Value owners: the standard owns the protocol; the repository owns its cutoff
 // and durable per-issue facts; the issue owns its contract. Consumers: validator,
@@ -33,27 +47,29 @@ export function sourceSelection(snapshot, briefs, revisionOf) {
     record: next,
     error: reason,
   });
+  const unavailable = (reason, next = record) => ({
+    ...held(reason, next),
+    missingEvidence: reason,
+  });
   if (
     facts.mode !== "body" ||
     !facts.trusted ||
     !validReceipt(receipt, snapshot.repository) ||
     !facts.cutoff
   )
-    return held(
+    return unavailable(
       "Trusted complete cutoff receipt unavailable; restore the repository's recorded cutoff before reviewing this issue.",
     );
   const identity = String(
     snapshot.issue.node_id ?? snapshot.issue.nodeId ?? snapshot.issue.id,
   );
   if (!record || record.issue !== identity || record.cutoff !== facts.cutoff)
-    return held(
+    return unavailable(
       "Durable issue source record unavailable; recover it or capture original intake before migrating. Reopened issues absent at cutoff must migrate.",
     );
   const bodyBrief = snapshot.bodyBrief;
-  const hasCategory = (snapshot.issue.labels ?? []).some((label) =>
-    ["type:bug", "type:enhancement"].includes(
-      typeof label === "string" ? label : label.name,
-    ),
+  const nativeDirect = ["specification", "implementation ticket"].includes(
+    snapshot.bodyKind,
   );
   let next = structuredClone(record);
   const eligible = receipt.issues.find(
@@ -68,7 +84,7 @@ export function sourceSelection(snapshot, briefs, revisionOf) {
     });
   if (
     bodyBrief &&
-    (hasCategory || eligible || next.migrated || next.retired) &&
+    (!nativeDirect || eligible || next.migrated || next.retired) &&
     !(unchangedCutoffBody && !next.migrated)
   )
     next = { ...next, migrated: true, retired: true };
@@ -97,18 +113,18 @@ export function sourceSelection(snapshot, briefs, revisionOf) {
   if (eligible && (!unchanged || replacement || deletedReplacement))
     next.retired = true;
   if (next.migrated) {
-    if (!bodyBrief || !hasCategory)
+    if (!bodyBrief)
       return held(
-        "This issue migrated to its body; restore its body Agent Brief and category. Legacy sources cannot be resurrected.",
+        "This issue migrated to its body; restore its body Agent Brief. Legacy sources cannot be resurrected.",
         next,
       );
     if (!snapshot.bodyRevision?.editId)
-      return held(
+      return unavailable(
         "Exact body edit identity is unavailable; restore authenticated source history.",
         next,
       );
     if (typeof next.intake?.original !== "string")
-      return held(
+      return unavailable(
         "Original intake is unavailable or ambiguous; recover authenticated intake before migration.",
         next,
       );
@@ -118,7 +134,7 @@ export function sourceSelection(snapshot, briefs, revisionOf) {
       type: "issue-body",
     };
   }
-  if (eligible && unchanged && !next.retired && hasCategory)
+  if (eligible && unchanged && !next.retired)
     return {
       selection: { ...selection, state: "eligible" },
       record: next,
@@ -127,8 +143,8 @@ export function sourceSelection(snapshot, briefs, revisionOf) {
       legacy: eligible,
     };
   // Native contracts and ordinary intake remain native. Retired/migrated triage
-  // contracts must never fall through to a direct contract after label removal.
-  if (!eligible && !next.retired && (!hasCategory || briefs.length === 0))
+  // contracts must never fall through to a direct contract after source edits.
+  if (!eligible && !next.retired && (nativeDirect || briefs.length === 0))
     return {
       selection: { ...selection, state: "native" },
       record: next,
@@ -186,24 +202,130 @@ export function originalMatches(body, intake) {
   );
 }
 
-export function markedRun(markdown, marker) {
+// Canon writer provenance uses the published two-field run payload.
+export function canonWriterRun(markdown) {
+  const value = attestationPayload(markdown, "repo-canon:run");
+  return value?.format === "repo-canon/run/v1" &&
+    Object.keys(value).length === 2 &&
+    typeof value.run === "string" &&
+    value.run.trim()
+    ? value.run
+    : null;
+}
+
+// The one attestation reader: the JSON object on the single line of
+// `markdown` marked `<!-- <marker> {…} -->`, or `null` when no line, several
+// lines or a malformed one carry the marker. Both the body-mode publication
+// proof and the factory review attestation are read through it.
+export function attestationPayload(markdown, marker) {
+  const prefix = `<!-- ${marker} `;
   const lines = (markdown ?? "")
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .filter((line) => line.includes(`<!-- ${marker}`));
-  if (lines.length !== 1) return null;
-  const prefix = `<!-- ${marker} `;
-  if (!lines[0].startsWith(prefix) || !lines[0].endsWith(" -->")) return null;
+  if (
+    lines.length !== 1 ||
+    !lines[0].startsWith(prefix) ||
+    !lines[0].endsWith(" -->")
+  )
+    return null;
   try {
     const value = JSON.parse(lines[0].slice(prefix.length, -4));
-    return typeof value?.run === "string" &&
-      value.run.trim() === value.run &&
-      value.run
-      ? value.run
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? value
       : null;
   } catch {
     return null;
   }
+}
+
+// Value owner: Repo Canon owns this published format (ADR 0047); a format
+// change is a new version. Consumers: the validator, which decides the
+// factory's readiness on a direct contract from it, and hosts such as
+// Scriptorium, which post it through these functions and restate nothing.
+export const reviewAttestationMarker = "repo-canon:review-attestation";
+export const reviewAttestationFormat = "repo-canon/review-attestation/v1";
+const reviewAttestationFields = [
+  "format",
+  "repository",
+  "issue",
+  "run",
+  "revision",
+  "source",
+];
+
+// The factory review attestation's marker line for a triage run that reviewed
+// a direct specification or implementation ticket and did not write it. The
+// facts are the repository `OWNER/REPO`, the issue's node ID, the run, and the
+// exact `sha256:` revision and body `source` the validator's notice names.
+// Facts that could never verify are refused rather than published.
+export function reviewAttestationLine({
+  repository,
+  issue,
+  run,
+  revision,
+  source,
+}) {
+  const named = (value) =>
+    typeof value === "string" && value.length > 0 && value.trim() === value;
+  if (
+    !/^[\w.-]+\/[\w.-]+$/.test(repository ?? "") ||
+    !named(issue) ||
+    !named(run) ||
+    !/^sha256:[a-f0-9]{64}$/.test(revision ?? "") ||
+    !validReviewSource(source)
+  )
+    throw new Error(
+      "A review attestation needs the repository OWNER/REPO, the issue node ID, the run, a sha256: revision and the issue-body source the validator's notice names.",
+    );
+  const payload = {
+    format: reviewAttestationFormat,
+    repository,
+    issue,
+    run,
+    revision,
+    source: { type: source.type, editedAt: source.editedAt },
+  };
+  return `<!-- ${reviewAttestationMarker} ${JSON.stringify(payload)} -->`;
+}
+
+function validReviewSource(source) {
+  return Boolean(
+    source &&
+    typeof source === "object" &&
+    Object.keys(source).length === 2 &&
+    source.type === "issue-body" &&
+    (source.editedAt === null || typeof source.editedAt === "string"),
+  );
+}
+
+// Whether `markdown` carries exactly the review attestation of `facts`, as
+// `reviewAttestationLine` produces it: `null` when it does, otherwise the
+// reason it does not, naming the first fact that differs.
+export function verifyReviewAttestation(markdown, facts) {
+  const payload = attestationPayload(markdown, reviewAttestationMarker);
+  if (!payload)
+    return "It carries no single well-formed review attestation line.";
+  if (payload.format !== reviewAttestationFormat)
+    return `Its format is not ${reviewAttestationFormat}.`;
+  if (
+    Object.keys(payload).length !== reviewAttestationFields.length ||
+    !reviewAttestationFields.every((field) => Object.hasOwn(payload, field))
+  )
+    return `It does not carry exactly the fields ${reviewAttestationFields.join(", ")}.`;
+  if (payload.repository !== facts.repository)
+    return `It names another repository, not ${facts.repository}.`;
+  if (payload.issue !== facts.issue)
+    return "It names another issue than this one.";
+  if (typeof payload.run !== "string" || !payload.run.trim())
+    return "It does not name a run.";
+  if (payload.run !== facts.run)
+    return `It names run ${JSON.stringify(payload.run)}, not ${facts.run}.`;
+  if (payload.revision !== facts.revision)
+    return `It names another revision, not the current ${facts.revision}.`;
+  if (!validReviewSource(payload.source) || !same(payload.source, facts.source))
+    return "It names another body source than the current revision's.";
+  return null;
 }
 
 // Publication proof comes from authenticated durable storage, never a copied
@@ -221,21 +343,7 @@ export function bodyTriageAssociation(snapshot, contract) {
       String(comment.node_id ?? comment.nodeId ?? comment.id)
     ];
   const intake = snapshot.contractSources.record.intake;
-  const prefix = "<!-- repo-canon:triage-attestation ";
-  const lines = (comment?.body ?? "")
-    .split("\n")
-    .filter((line) => line.includes("<!-- repo-canon:triage-attestation"));
-  let payload;
-  try {
-    payload =
-      lines.length === 1 &&
-      lines[0].startsWith(prefix) &&
-      lines[0].endsWith(" -->")
-        ? JSON.parse(lines[0].slice(prefix.length, -4))
-        : null;
-  } catch {
-    return null;
-  }
+  const payload = attestationPayload(comment?.body, attestationMarker);
   if (
     !payload ||
     typeof payload.run !== "string" ||
@@ -249,19 +357,18 @@ export function bodyTriageAssociation(snapshot, contract) {
     !same(payload, proof.payload) ||
     !same(edit, proof.attestation.edit) ||
     digest(comment.body) !== proof.attestation.revision ||
-    (comment.user ?? comment.author)?.login !== config.author ||
-    markedRun(comment.body, config.marker) !== payload.run ||
+    !isFactoryTriageAuthor((comment.user ?? comment.author)?.login, config) ||
     !intake ||
     !same(payload.intake, {
       author: intake.author,
       writerRun: intake.writerRun,
     }) ||
-    (intake.author === config.author &&
+    (isFactoryTriageAuthor(intake.author, config) &&
       (!intake.writerRun || intake.writerRun === payload.run))
   )
     return null;
   if (
-    intake.author === config.author &&
+    isFactoryTriageAuthor(intake.author, config) &&
     (!intake.writerProof ||
       intake.writerProof.run !== intake.writerRun ||
       intake.writerProof.repository !== snapshot.repository ||
