@@ -30,7 +30,7 @@
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/geist": "^5.2.9",
     "@fontsource-variable/geist-mono": "^5.2.8",
-    "@fontsource-variable/oswald": "^5.2.5",
+    "@fontsource-variable/oswald": "^6.0.1",
     "@tailwindcss/vite": "^4.3.0",
     "@vitejs/plugin-react": "^6.0.2",
     "class-variance-authority": "^0.7.1",
